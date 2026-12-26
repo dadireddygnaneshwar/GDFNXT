@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="oled_black">#FF07090C</color>
+    <color name="elevated_slate">#FF11161D</color>
+    <color name="shield_emerald">#FF00E676</color>
+</resources>

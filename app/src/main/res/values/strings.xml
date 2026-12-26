@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FocusScalpel</string>
+    <string name="accessibility_service_label">FocusScalpel Guard</string>
+    <string name="accessibility_service_description">Surgically redirects short-form infinite-scroll feeds (Shorts, Reels, Spotlight) and protects FocusScalpel settings while Strict Mode is armed. 100% offline with zero network permissions.</string>
+    <string name="device_admin_label">FocusScalpel Anti-Deletion Shield</string>
+    <string name="device_admin_description">Blocks accidental or impulsive uninstallation while Strict Mode is armed. Uses zero data-wipe or enterprise policies and can be safely revoked inside FocusScalpel Maintenance Mode.</string>
+</resources>
