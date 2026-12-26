@@ -11,9 +11,10 @@ It pairs feed blocking with a multi-layered **Ironclad Anti-Deletion Shield** ba
 
 ## Download Release APK
 
-Download the R8-minified release build from **[GitHub Releases (v1.0.0)](https://github.com/dadireddygnaneshwar/GDFNXT/releases/tag/v1.0.0)**:
+Download the R8-minified release APK directly from this repository or the **[v1.0.0 Release page](https://github.com/dadireddygnaneshwar/GDFNXT/releases/tag/v1.0.0)**:
 
-- **File:** `FocusScalpel-v1.0.0.apk`
+- **Direct Download:** [`releases/FocusScalpel-v1.0.0.apk`](https://github.com/dadireddygnaneshwar/GDFNXT/raw/main/releases/FocusScalpel-v1.0.0.apk)
+- **File Page:** [`releases/FocusScalpel-v1.0.0.apk`](releases/FocusScalpel-v1.0.0.apk)
 - **Size:** `2.19 MiB` (`2.29 MB` / `2,291,161 bytes`)
 - **SHA-256:** `e70e6972d2c9893f06393015b7657fbb872a82c9afc3c4053398e985bd945377`
 - **Compatibility:** Android 10+ (`minSdk 29`, `targetSdk 35`)
