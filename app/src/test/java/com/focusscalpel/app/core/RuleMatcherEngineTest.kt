@@ -163,7 +163,7 @@ class RuleMatcherEngineTest {
         val decision = engine.evaluate(reelsRoot, defaultConfig)
         assertNotNull(decision)
         assertEquals("ig_reels_container", decision?.ruleId)
-        assertEquals(listOf("Home", "Direct", "Messages"), decision?.preferredNavTargets)
+        assertEquals(listOf("Direct", "Messages", "Home"), decision?.preferredNavTargets)
 
         val dmRoot = UiNodeSnapshot(
             packageName = "com.instagram.android",
@@ -419,7 +419,7 @@ class RuleMatcherEngineTest {
         assertNotNull(decision)
         assertEquals("Instagram", decision?.platform)
 
-        // Safe escape MUST select the real bottom-bar Home tab, NEVER the creator avatar or caption!
+        // Safe escape MUST select Messages tab by default (NEVER the creator avatar or caption)!
         val chosen = engine.findSafeEscapeTarget(
             nodes = root.flatten(),
             preferredTargets = decision!!.preferredNavTargets,
@@ -428,11 +428,28 @@ class RuleMatcherEngineTest {
             screenHeight = screenH
         )
         assertNotNull(chosen)
-        assertEquals("Home", chosen?.contentDescription)
-        assertEquals(0, chosen?.boundsLeft)
+        assertEquals("Messages", chosen?.contentDescription)
+        assertEquals(432, chosen?.boundsLeft)
         assertEquals(2220, chosen?.boundsTop)
 
-        // Even if bottom-bar Home tab is absent, avatar ("Profile picture of pookieland.fx") MUST NEVER be picked!
+        // When user explicitly picks Home Feed escape, it selects Home tab (0, 2220).
+        val homeDecision = engine.evaluate(
+            root,
+            defaultConfig.copy(instagramEscapeTarget = InstagramEscapeTarget.HOME),
+            screenWidth = screenW,
+            screenHeight = screenH
+        )
+        val homeChosen = engine.findSafeEscapeTarget(
+            nodes = root.flatten(),
+            preferredTargets = homeDecision!!.preferredNavTargets,
+            platform = homeDecision.platform,
+            screenWidth = screenW,
+            screenHeight = screenH
+        )
+        assertEquals("Home", homeChosen?.contentDescription)
+        assertEquals(0, homeChosen?.boundsLeft)
+
+        // Even if bottom-bar tabs are absent, avatar ("Profile picture of pookieland.fx") MUST NEVER be picked!
         val withoutTabs = root.children.filterNot { it.boundsTop == 2220 }
         val fallbackChosen = engine.findSafeEscapeTarget(
             nodes = withoutTabs,

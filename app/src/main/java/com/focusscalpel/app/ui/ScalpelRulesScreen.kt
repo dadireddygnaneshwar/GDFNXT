@@ -1,6 +1,7 @@
 package com.focusscalpel.app.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -35,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.focusscalpel.app.core.CustomBlockRule
+import com.focusscalpel.app.core.InstagramEscapeTarget
 import com.focusscalpel.app.core.RuleConfig
 import com.focusscalpel.app.core.RulePackCodec
 import com.focusscalpel.app.data.InspectedNodeSnapshot
@@ -139,11 +143,36 @@ fun ScalpelRulesScreen(
         InstrumentCard {
             ToggleRow(
                 title = "Block Reels Tab & Viewer",
-                subtitle = "Geometry-verified bottom-nav escape never taps creator avatars. DMs & Profiles stay usable.",
+                subtitle = "Geometry-verified escape (DMs / Smart / Home) never taps creator avatars. DMs & Profiles stay usable.",
                 checked = config.blockInstagramReels,
                 enabled = !rulesLocked || !config.blockInstagramReels,
                 onCheckedChange = { onConfigChange(config.copy(blockInstagramReels = it)) }
             )
+            Spacer(Modifier.height(4.dp))
+            Text("Reels Escape Destination", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = FocusColors.TextPrimary)
+            Text(
+                "Reels opened inside a DM thread press Back straight into that chat. Tapping the Reels tab redirects here:",
+                fontSize = 11.sp,
+                color = FocusColors.TextSecondary
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                InstagramEscapeTarget.entries.forEach { target ->
+                    FilterChip(
+                        selected = config.instagramEscapeTarget == target,
+                        onClick = { onConfigChange(config.copy(instagramEscapeTarget = target)) },
+                        label = { Text(target.label, fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = FocusColors.ShieldEmerald.copy(alpha = 0.18f),
+                            selectedLabelColor = FocusColors.ShieldEmerald
+                        )
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
             ToggleRow(
                 title = "Block Explore Grid (Keep Search)",
                 subtitle = "Automatically pauses while typing or when keyboard is open.",
@@ -210,8 +239,8 @@ fun ScalpelRulesScreen(
         SectionHeader("Behavioral Intelligence & Anti-Swipe", FocusColors.SurgicalCyan)
         InstrumentCard {
             ToggleRow(
-                title = "1-Reel Limit (From DMs / WhatsApp)",
-                subtitle = "Lets you watch 1 Reel sent by a friend, then blocks the moment you swipe to Reel #2.",
+                title = "1-Reel Limit (From IG DMs / WhatsApp)",
+                subtitle = "Allows 1 shared Reel from IG DMs, WhatsApp, Telegram, or Messages — blocks Reel #2 on swipe or creator change.",
                 checked = config.singleReelLimitEnabled,
                 enabled = !rulesLocked || !config.singleReelLimitEnabled,
                 accentColor = FocusColors.SurgicalCyan,

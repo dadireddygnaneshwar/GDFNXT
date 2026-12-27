@@ -46,10 +46,12 @@ class FocusStatusWidgetProvider : AppWidgetProvider() {
             val blocked = store.getTodayBlockedCount()
             val streak = store.getUrgeSurvivalStreakDays()
             val strict = store.isStrictModeArmed() && !store.isMaintenanceModeActive()
+            val masterOn = store.isGuardMasterEnabled()
             val a11yOk = ProtectionHelpers.isAccessibilityEnabled(context)
 
             val statusLabel = when {
                 !a11yOk -> "FOCUSSCALPEL • SETUP"
+                !masterOn -> "FOCUSSCALPEL • PAUSED"
                 strict -> "FOCUSSCALPEL • IRONCLAD"
                 else -> "FOCUSSCALPEL • ACTIVE"
             }

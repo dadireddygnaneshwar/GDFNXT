@@ -28,16 +28,7 @@ class FocusQuickTileService : TileService() {
         } else {
             FocusProfile.STUDY_DEEP_WORK
         }
-        store.saveFocusSchedule(schedule.copy(activeProfile = nextProfile))
-        if (nextProfile == FocusProfile.STUDY_DEEP_WORK) {
-            val rules = store.loadRuleConfig()
-            store.saveRuleConfig(
-                rules.copy(
-                    intentCheckEnabled = true,
-                    velocityGuardEnabled = true
-                )
-            )
-        }
+        store.applyFocusProfile(nextProfile)
         FocusStatusWidgetProvider.updateAll(this)
         refreshTile()
     }

@@ -204,6 +204,7 @@ private fun FocusScalpelApp(store: FocusStore) {
     val policy = remember(revision) { store.loadUnlockPolicy() }
     val schedule = remember(revision) { store.loadFocusSchedule() }
     val strictArmed = remember(revision) { store.isStrictModeArmed() }
+    val guardMasterEnabled = remember(revision) { store.isGuardMasterEnabled() }
     val maintenanceActive = remember(stateKey) { store.isMaintenanceModeActive() }
     val maintenanceRemainingMs = remember(stateKey) { store.getMaintenanceRemainingMs() }
     val clockState = remember(stateKey) { store.loadClockState() }
@@ -241,6 +242,7 @@ private fun FocusScalpelApp(store: FocusStore) {
                     Box(modifier = Modifier.padding(end = 12.dp)) {
                         when {
                             maintenanceActive -> StatusPill("MAINTENANCE", FocusColors.SurgicalCyan)
+                            !guardMasterEnabled -> StatusPill("PAUSED", FocusColors.StrictAmber)
                             strictArmed -> StatusPill("IRONCLAD", FocusColors.TamperRed)
                             health.accessibilityEnabled -> StatusPill("ACTIVE", FocusColors.ShieldEmerald)
                             else -> StatusPill("SETUP", FocusColors.StrictAmber)
@@ -273,6 +275,7 @@ private fun FocusScalpelApp(store: FocusStore) {
             when (currentTab) {
                 FocusTab.SHIELD -> ShieldScreen(
                     health = health,
+                    guardMasterEnabled = guardMasterEnabled,
                     strictArmed = strictArmed,
                     maintenanceActive = maintenanceActive,
                     maintenanceRemainingMs = maintenanceRemainingMs,
@@ -286,16 +289,24 @@ private fun FocusScalpelApp(store: FocusStore) {
                     tamperBlocked = analytics.tamperBlocked,
                     minutesSavedTotal = analytics.minutesSavedTotal,
                     streakDays = analytics.urgeSurvivalStreakDays,
+                    onToggleMasterGuard = { enabled ->
+                        store.setGuardMasterEnabled(enabled)
+                        FocusStatusWidgetProvider.updateAll(context)
+                        Toast.makeText(
+                            context,
+                            if (enabled) "Protection Guard resumed." else "All blocking & active lockouts paused.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
                     onSelectProfile = { profile ->
-                        store.saveFocusSchedule(schedule.copy(activeProfile = profile))
-                        if (profile == FocusProfile.STUDY_DEEP_WORK) {
-                            store.saveRuleConfig(
-                                ruleConfig.copy(intentCheckEnabled = true, velocityGuardEnabled = true)
-                            )
-                            Toast.makeText(context, "Study Mode: Intent Pause + Velocity Guard ON", Toast.LENGTH_SHORT).show()
+                        store.applyFocusProfile(profile)
+                        FocusStatusWidgetProvider.updateAll(context)
+                        val msg = if (profile == FocusProfile.STUDY_DEEP_WORK) {
+                            "Study Mode: Intent Pause + Velocity Guard ON"
                         } else {
-                            Toast.makeText(context, "Profile: ${profile.label}", Toast.LENGTH_SHORT).show()
+                            "Profile: ${profile.label} (auto-toggles restored)"
                         }
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     },
                     onStartPomodoro = { mins -> store.startPomodoro(mins) },
                     onCancelPomodoro = { store.cancelPomodoro() },
@@ -344,7 +355,12 @@ private fun FocusScalpelApp(store: FocusStore) {
                     onScheduleChange = { store.saveFocusSchedule(it) },
                     onPersistentNotifChange = {
                         store.setPersistentNotificationEnabled(it)
-                        NotificationHelper.updatePersistentGuardNotification(context, it, strictArmed)
+                        NotificationHelper.updatePersistentGuardNotification(
+                            context,
+                            enabled = it,
+                            strictArmed = strictArmed,
+                            paused = !guardMasterEnabled
+                        )
                     },
                     onOpenArmWizard = { showArmWizard = true },
                     onDisarmStrictMode = {

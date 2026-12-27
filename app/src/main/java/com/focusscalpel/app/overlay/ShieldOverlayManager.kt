@@ -500,6 +500,15 @@ class ShieldOverlayManager(private val service: AccessibilityService) {
         }
     }
 
+    fun dismissBlockingOverlays() {
+        mainHandler.post {
+            dismissBannerImmediate()
+            dismissIntentOverlay()
+            windDownView?.let { runCatching { windowManager.removeView(it) } }
+            windDownView = null
+        }
+    }
+
     fun dismissAll() {
         mainHandler.post {
             dismissBannerImmediate()

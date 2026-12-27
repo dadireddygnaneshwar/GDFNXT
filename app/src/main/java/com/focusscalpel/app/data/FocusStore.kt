@@ -12,6 +12,7 @@ import com.focusscalpel.app.core.BoredomChallengeType
 import com.focusscalpel.app.core.CustomBlockRule
 import com.focusscalpel.app.core.FocusProfile
 import com.focusscalpel.app.core.FocusScheduleConfig
+import com.focusscalpel.app.core.InstagramEscapeTarget
 import com.focusscalpel.app.core.LockClockState
 import com.focusscalpel.app.core.MonotonicLockClock
 import com.focusscalpel.app.core.RuleConfig
@@ -131,6 +132,10 @@ class FocusStore private constructor(context: Context) {
             setOf("com.google.android.youtube", "com.instagram.android")
         )?.toSet() ?: setOf("com.google.android.youtube", "com.instagram.android")
 
+        val rawEscTarget = prefs.getString(KEY_IG_ESCAPE_TARGET, InstagramEscapeTarget.DIRECT_MESSAGES.name)
+        val igEscapeTarget = runCatching { InstagramEscapeTarget.valueOf(rawEscTarget ?: "") }
+            .getOrDefault(InstagramEscapeTarget.DIRECT_MESSAGES)
+
         return RuleConfig(
             blockYouTubeShorts = prefs.getBoolean(KEY_BLOCK_YT_SHORTS, true),
             blockYouTubeShortsShelf = prefs.getBoolean(KEY_BLOCK_YT_SHELF, false),
@@ -138,6 +143,7 @@ class FocusStore private constructor(context: Context) {
             blockInstagramReels = prefs.getBoolean(KEY_BLOCK_IG_REELS, true),
             blockInstagramExplore = prefs.getBoolean(KEY_BLOCK_IG_EXPLORE, true),
             blockInstagramStories = prefs.getBoolean(KEY_BLOCK_IG_STORIES, false),
+            instagramEscapeTarget = igEscapeTarget,
             blockBrowserShortsUrls = prefs.getBoolean(KEY_BLOCK_BROWSER_SHORTS, true),
             blockEmbeddedWebViews = prefs.getBoolean(KEY_BLOCK_EMBEDDED_WEBVIEW, true),
             extraBrowserPackages = extraBrowsers,
@@ -161,6 +167,7 @@ class FocusStore private constructor(context: Context) {
             .putBoolean(KEY_BLOCK_IG_REELS, config.blockInstagramReels)
             .putBoolean(KEY_BLOCK_IG_EXPLORE, config.blockInstagramExplore)
             .putBoolean(KEY_BLOCK_IG_STORIES, config.blockInstagramStories)
+            .putString(KEY_IG_ESCAPE_TARGET, config.instagramEscapeTarget.name)
             .putBoolean(KEY_BLOCK_BROWSER_SHORTS, config.blockBrowserShortsUrls)
             .putBoolean(KEY_BLOCK_EMBEDDED_WEBVIEW, config.blockEmbeddedWebViews)
             .putStringSet(KEY_EXTRA_BROWSER_PKGS, config.extraBrowserPackages)
@@ -175,6 +182,63 @@ class FocusStore private constructor(context: Context) {
             .putString(KEY_CUSTOM_RULES_JSON, serializeCustomRules(config.customRules))
             .apply()
         notifyChanged()
+    }
+
+    fun isGuardMasterEnabled(): Boolean = prefs.getBoolean(KEY_GUARD_MASTER_ENABLED, true)
+
+    fun setGuardMasterEnabled(enabled: Boolean) {
+        val editor = prefs.edit().putBoolean(KEY_GUARD_MASTER_ENABLED, enabled)
+        if (!enabled) {
+            editor.putLong(KEY_FRICTION_LOCKOUT_ELAPSED, 0L)
+        }
+        editor.apply()
+        logEvent(
+            AuditEventType.SYSTEM,
+            if (enabled) "Guard Resumed" else "Guard Paused",
+            if (enabled) "Master protection switch turned ON" else "All feed blocking, intent pauses & lockouts paused"
+        )
+        notifyChanged()
+    }
+
+    /**
+     * Switches focus profile symmetrically: entering STUDY_DEEP_WORK remembers whether Intent Check
+     * and Velocity Guard were already ON so leaving Study Mode restores only auto-enabled toggles.
+     */
+    fun applyFocusProfile(profile: FocusProfile) {
+        val schedule = loadFocusSchedule()
+        val prevProfile = schedule.activeProfile
+        val rules = loadRuleConfig()
+        saveFocusSchedule(schedule.copy(activeProfile = profile))
+
+        if (profile == FocusProfile.STUDY_DEEP_WORK && prevProfile != FocusProfile.STUDY_DEEP_WORK) {
+            val autoIntent = !rules.intentCheckEnabled
+            val autoVelocity = !rules.velocityGuardEnabled
+            prefs.edit()
+                .putBoolean(KEY_STUDY_AUTO_INTENT, autoIntent)
+                .putBoolean(KEY_STUDY_AUTO_VELOCITY, autoVelocity)
+                .apply()
+            saveRuleConfig(
+                rules.copy(
+                    intentCheckEnabled = true,
+                    velocityGuardEnabled = true
+                )
+            )
+        } else if (profile != FocusProfile.STUDY_DEEP_WORK && prevProfile == FocusProfile.STUDY_DEEP_WORK) {
+            val revertIntent = prefs.getBoolean(KEY_STUDY_AUTO_INTENT, false)
+            val revertVelocity = prefs.getBoolean(KEY_STUDY_AUTO_VELOCITY, false)
+            prefs.edit()
+                .putBoolean(KEY_STUDY_AUTO_INTENT, false)
+                .putBoolean(KEY_STUDY_AUTO_VELOCITY, false)
+                .apply()
+            if (revertIntent || revertVelocity) {
+                saveRuleConfig(
+                    rules.copy(
+                        intentCheckEnabled = if (revertIntent) false else rules.intentCheckEnabled,
+                        velocityGuardEnabled = if (revertVelocity) false else rules.velocityGuardEnabled
+                    )
+                )
+            }
+        }
     }
 
     // ---- Focus Schedule, Pomodoro & Earned Break Budget ----
@@ -261,6 +325,13 @@ class FocusStore private constructor(context: Context) {
     fun getTemporaryLockoutRemainingMs(): Long {
         val rem = prefs.getLong(KEY_FRICTION_LOCKOUT_ELAPSED, 0L) - SystemClock.elapsedRealtime()
         return if (rem > 0L) rem else 0L
+    }
+
+    fun clearTemporaryLockout() {
+        if (prefs.getLong(KEY_FRICTION_LOCKOUT_ELAPSED, 0L) != 0L) {
+            prefs.edit().putLong(KEY_FRICTION_LOCKOUT_ELAPSED, 0L).apply()
+            notifyChanged()
+        }
     }
 
     private fun loadCustomRules(): List<CustomBlockRule> {
@@ -556,7 +627,7 @@ class FocusStore private constructor(context: Context) {
     }
 
     fun isTamperGuardCurrentlyEnforced(): Boolean {
-        return isStrictModeArmed() && !isMaintenanceModeActive()
+        return isGuardMasterEnabled() && isStrictModeArmed() && !isMaintenanceModeActive()
     }
 
     fun describeAvailableSafeUnlock(): String {
@@ -812,6 +883,11 @@ class FocusStore private constructor(context: Context) {
         private const val KEY_TOTP_ENABLED = "totp_enabled"
         private const val KEY_TOTP_SECRET = "totp_secret"
         private const val KEY_TOTP_CONFIRMED = "totp_confirmed"
+
+        private const val KEY_GUARD_MASTER_ENABLED = "guard_master_enabled"
+        private const val KEY_IG_ESCAPE_TARGET = "ig_escape_target"
+        private const val KEY_STUDY_AUTO_INTENT = "study_auto_intent"
+        private const val KEY_STUDY_AUTO_VELOCITY = "study_auto_velocity"
 
         @Volatile
         private var instance: FocusStore? = null

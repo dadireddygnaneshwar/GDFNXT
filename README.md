@@ -9,53 +9,63 @@ It pairs adaptive feed blocking with a multi-layered **Ironclad Anti-Deletion Sh
 
 ---
 
-## Download Latest Release APK (v1.2.0)
+## Download Latest Release APK (v1.2.1)
 
-Download the R8-minified **v1.2.0** release APK directly from this repository or the **[v1.2.0 Release page](https://github.com/dadireddygnaneshwar/GDFNXT/releases/tag/v1.2.0)**:
+Download the R8-minified **v1.2.1** release APK directly from this repository or the **[v1.2.1 Release page](https://github.com/dadireddygnaneshwar/GDFNXT/releases/tag/v1.2.1)**:
 
-- **Direct Download:** [`releases/FocusScalpel-v1.2.0.apk`](https://github.com/dadireddygnaneshwar/GDFNXT/raw/main/releases/FocusScalpel-v1.2.0.apk)
-- **File Page:** [`releases/FocusScalpel-v1.2.0.apk`](releases/FocusScalpel-v1.2.0.apk)
+- **Direct Download:** [`releases/FocusScalpel-v1.2.1.apk`](https://github.com/dadireddygnaneshwar/GDFNXT/raw/main/releases/FocusScalpel-v1.2.1.apk)
+- **File Page:** [`releases/FocusScalpel-v1.2.1.apk`](releases/FocusScalpel-v1.2.1.apk)
 - **Checksums:** [`releases/SHA256SUMS.txt`](releases/SHA256SUMS.txt)
-- **Size:** `2.28 MiB` (`2.39 MB` / `2,391,997 bytes`)
-- **SHA-256:** `e03632856cda2c74d2cd22b14557d15c2858a255072cd71860fb3240110f6111`
+- **Size:** `2.30 MiB` (`2.41 MB` / `2,408,381 bytes`)
+- **SHA-256:** `622a52f13ab4e7a97a89b91b28619f068190108aa6cffcb7a10f219e421e955b`
 - **Compatibility:** Android 10+ (`minSdk 29`, `targetSdk 35`)
-- **Package ID:** `com.focusscalpel.app` (`versionCode 3`)
+- **Package ID:** `com.focusscalpel.app` (`versionCode 4`)
 
 ### Install or Upgrade via ADB
 ```bash
-adb install -r FocusScalpel-v1.2.0.apk
+adb install -r FocusScalpel-v1.2.1.apk
 ```
-*(Or copy the APK to your phone and install it directly. Release builds are locally signed for direct sideloading and ADB testing. Previous build: [v1.0.0](https://github.com/dadireddygnaneshwar/GDFNXT/releases/tag/v1.0.0).)*
+*(Or copy the APK to your phone and install it directly. Release builds are locally signed for direct sideloading and ADB testing. Previous builds: [v1.2.0](https://github.com/dadireddygnaneshwar/GDFNXT/releases/tag/v1.2.0), [v1.0.0](https://github.com/dadireddygnaneshwar/GDFNXT/releases/tag/v1.0.0).)*
 
 ---
 
-## What's New in v1.2.0
+## What's New in v1.2.1
 
-### Bug Fixes (from real-device testing)
-- **Fixed Device Admin activation prompt not opening:**
-  - Stopped `SettingsTamperDetector` from self-blocking the Device Admin *activation* screen when Device Admin is not yet granted (deactivation/removal remains blocked once active).
-  - Switched Device Admin launch in `MainActivity` to an Activity-scoped `StartActivityForResult` launcher **without** `FLAG_ACTIVITY_NEW_TASK`.
-  - Added multi-step OEM fallback (`ACTION_ADD_DEVICE_ADMIN` → explicit `com.android.settings/.DeviceAdminAdd` → `Settings$DeviceAdminSettingsActivity` → `ACTION_SECURITY_SETTINGS`) plus a troubleshooting dialog with one-tap **Open Device Admin List** and **Open App Info** (for Android 13+ *Allow restricted settings*).
-- **Fixed Instagram Reels / YouTube Shorts escape opening creator profile/channel (v1.1.0 fix carried forward):**
-  - Replaced global `findAccessibilityNodeInfosByText()` with geometry-verified bottom navigation bar escape (`findSafeEscapeTarget`) — strictly inside the bottom bar with a forbidden-token blocklist (`picture`, `photo`, `avatar`, `follow`, `subscribe`, `channel`, captions, etc.) and removed generic `"Profile"` fallback from Instagram's escape list.
-  - Switched tree traversal to **BFS** (`IdentityHashMap`) so top headers and bottom navigation bars are never truncated out of deep video trees.
-  - Added self-verifying escalation ladder (`Home tab → 240 ms check → Back → 300 ms check → Global Home`) and zero-frame bottom-tab tap interception.
-- **Fixed `ACTION_PACKAGE_ADDED` on Android 8+:** Dynamically registered `PackageAddedReceiver` inside `ScalpelAccessibilityService.onServiceConnected()` with `addDataScheme("package")` and `Context.RECEIVER_EXPORTED`.
+### Bug Fixes (from real-device v1.2.0 testing)
+- **Master Protection Guard switch & instant cancellation (fixes blocking continuing after turning off):**
+  - Added a prominent **Master Protection Guard** ON/OFF toggle on the Shield screen (locked ON only while Strict Mode is armed outside Maintenance Mode) with `PAUSED` badges across the top bar, status ring, widget, and persistent notification.
+  - Turning the switch OFF immediately clears `watchedPackages`, cancels pending `Handler` runnables via `escapeGeneration`, resets `BehavioralGuards`, clears any active 30-min lockout, and removes blocking overlays + the bedtime dim veil.
+  - Fixed `STUDY_DEEP_WORK` leaving `intentCheck` and `velocityGuard` stuck ON: leaving Study Mode via either the profile strip or Quick Settings tile now restores only the toggles Study Mode auto-enabled (`FocusStore.applyFocusProfile`).
+  - Gated lockouts, scroll guards, click interception, and escape verification callbacks on live master/rule state.
+- **DM-first Instagram Reels escape & selectable escape destination (fixes redirecting to Home instead of DMs):**
+  - Added `InstagramEscapeTarget` (`Direct (DMs)` default, `Smart (DM / Last)`, `Home Feed`) with selector chips in **Scalpel → Instagram Surgical Rules**.
+  - Updated `RuleMatcherEngine.findSafeEscapeTarget()` to resolve **per target slot** (resource ID then exact/locale label), so `Messages` / `Direct` beats `feed_tab` even if Instagram obfuscates `direct_tab`'s ID — while continuing to reject creator avatars and right-edge `Send` icons.
+  - Expanded `LocaleKeywords.DIRECT_LABELS` (`"direct messages"`, `"messaging"`) and unread-count suffix matching (`"messages · 2 unread"`, `"messages 3 new"`).
+  - Added `EscapeStrategy.BACK_THEN_NAV` so Reels opened from DMs press `BACK` straight back into that DM thread before falling back to `Messages`/`Direct`.
+  - Keyed `tabBoundsCache` by `targetKind` (`"direct"` vs `"home"`), verified cached node labels before clicking, tuned verification settle delays (`480 ms` / `550 ms`) with `confidenceScore >= 65` to avoid premature `GLOBAL_ACTION_HOME`, and updated banner text dynamically (`→ Messages` / `→ DMs` / `→ Home`).
+- **Rewritten 1-Reel Limit state machine (`IDLE → ARMED → WATCHING_REEL_1`):**
+  - Now works from **both in-app Instagram DMs** (`direct_inbox` / `direct_thread`) and external messaging apps (WhatsApp, Telegram, Google Messages, Messenger).
+  - Eliminates false kills during Reel #1 loading or DM chat scrolling (`1,500 ms` settle grace, ignored scrolls while `ARMED`, and `isScrollFromFullScreenVerticalPager` filtering out DM lists, comment sheets, small views, and horizontal swipes).
+  - Detects Reel #2 even without scroll extras via same-kind creator/audio signature changes (`RuleMatcherEngine.extractReelSignature`).
+  - Immediately revokes the pass when tapping or selecting the Reels/Shorts bottom tab or returning to a non-DM safe screen (no stale 90s bypass) and escapes back to DMs.
 
-### New Intelligence, UX & Security Features
+---
+
+## Highlights (v1.0.0 – v1.2.0)
+
+- **Device Admin activation fix (v1.2.0):** `SettingsTamperDetector` allows initial activation while blocking deactivation once active; Activity-scoped `StartActivityForResult` launch (no `FLAG_ACTIVITY_NEW_TASK`) with OEM fallback chain and troubleshooting dialog.
+- **Geometry-verified bottom-nav escape & BFS traversal (v1.1.0):** Never clicks creator avatars/captions (`findSafeEscapeTarget`), BFS `IdentityHashMap` snapshotting preserves headers and bottom bars on deep trees, and zero-frame bottom-tab tap interception.
 - **Weighted Multi-Signal Confidence Scorer** (`score >= 60` triggers block with safe-zone penalties and logged confidence percentages). *(Note: ID-independent pure layout-geometry fingerprinting is intentionally excluded.)*
 - **Multi-Language / Locale Resilience** (`EN`, `HI`, `TE`, `TA`, `ES`, `PT`, `ID` via `LocaleKeywords`).
 - **Scroll-Velocity Doomscroll Guard (`TYPE_VIEW_SCROLLED`)** catching 5+ rapid snaps in 15s on discovery feeds (Reddit, X/Twitter, Pinterest, LinkedIn, Google Feed).
-- **"1-Reel Limit" Mode:** Allows watching 1 Reel/Short opened from DMs/WhatsApp/Messages and immediately blocks on the first swipe to Reel #2.
 - **Learn This Screen & Offline JSON Rule Packs:** One-tap distinguishing rule extraction from the Floating Node Inspector + pure-Kotlin JSON import/export via Android SAF (`CreateDocument`/`OpenDocument` — zero storage or internet permissions).
 - **Dynamic Safe Zones:** Automatically pauses heuristic blocking while the on-screen keyboard (`TYPE_INPUT_METHOD`) is open or during landscape fullscreen video.
 - **Adaptive Friction Gradient & Rage-Tap Cooldown:** Attempt 1 silent redirect → Attempts 2–3 `5s` pause → Attempt 4+ `15s` pause + `30m` lockout prompt; 3 blocks inside 30s triggers a 5-min app cool-down.
-- **Verified Bottom-Nav Coordinate Cache:** Caches verified `Home` tab bounds per `(package, orientation)` for instant repeat escapes.
 - **Context-Aware Focus Profiles & Bedtime Wind-Down:** `Balanced`, `Study / Deep Work`, `Evening Wind-Down` (with touch-through dim veil cue), and `Weekend Relaxed`.
 - **Built-In Pomodoro Focus Timer:** `15m` / `25m` focus sessions earning daily mindful break credit.
 - **Local SQLite Impulse Analytics:** `7×24` hour×day **Heatmap** (`Canvas`, zero charting library), peak urge window suggestion, **Minutes Saved** estimate, and **Urge Survival Streak**.
 - **Quick Settings Tile & Home Screen Widget:** `FocusQuickTileService` (toggle Study Mode) and `FocusStatusWidgetProvider` (`RemoteViews`, blocked count + streak + status).
-- **Browser & Embedded WebView Hardening:** Expanded browser list (Chrome, Brave, Firefox, Edge, Samsung, Kiwi, Opera, Opera Mini, DuckDuckGo), redirect-wrapper URL checks, in-app WebView hosts (Reddit, Telegram, Discord, Gmail, WhatsApp), and automatic newly-installed browser detection.
+- **Browser & Embedded WebView Hardening:** Chrome, Brave, Firefox, Edge, Samsung, Kiwi, Opera, Opera Mini, DuckDuckGo, redirect-wrapper URL checks, in-app WebView hosts (Reddit, Telegram, Discord, Gmail, WhatsApp), and dynamic `ACTION_PACKAGE_ADDED` browser detection.
 - **OEM Survival Guide & Service-Kill Watchdog:** Manufacturer-specific survival instructions (`OPPO/Realme/OnePlus` including ColorOS 15 / Realme UI 6 App Quick Freeze, `Xiaomi/HyperOS`, `Samsung One UI`, `Vivo/iQOO`, `Pixel/AOSP`) + watchdog alert in `ClockHeartbeatWorker`.
 - **Asymmetric Rule Editing:** Tightening protection or lengthening cooldown is always instant; loosening requires Safe Maintenance Mode.
 - **Offline RFC 6238 TOTP Accountability Code:** Pure-Kotlin 6-digit 30-second TOTP (`HmacSHA1`, ±1 step drift, copyable `otpauth://` URI) — 100% offline.
@@ -66,11 +76,11 @@ adb install -r FocusScalpel-v1.2.0.apk
 
 | Metric | Value |
 | :--- | :--- |
-| **Release APK Size** | **2.28 MiB (2.39 MB)** — R8 full mode + resource shrinking |
+| **Release APK Size** | **2.30 MiB (2.41 MB / 2,408,381 bytes)** — R8 full mode + resource shrinking |
 | **Network Permissions** | **None** (`INTERNET`, `ACCESS_NETWORK_STATE`, and `QUERY_ALL_PACKAGES` absent) |
 | **Telemetry / Cloud** | Zero analytics, zero accounts, zero network calls |
-| **Unit Tests** | **40 / 40 passing** (`testDebugUnitTest`) |
-| **Android Lint** | **0 Fatal, 0 Error** (`lintDebug`) |
+| **Unit Tests** | **46 / 46 passing** (`testDebugUnitTest`) |
+| **Android Lint** | **0 Fatal, 0 Error** (verified via `lintDebug` on v1.2.0) |
 | **Dependencies** | Lean Compose BOM + Material 3 + WorkManager; zero `material-icons-extended`, Lottie, Firebase, charting, or HTTP clients |
 
 ### Verified APK Permissions (`aapt2 dump permissions`)
@@ -106,10 +116,10 @@ app/src/main/java/com/focusscalpel/app/
 ├── MainActivity.kt                         # 4-tab OLED Compose shell & SAF/Admin launchers
 ├── admin/FocusDeviceAdminReceiver.kt       # Minimal Device Admin (zero wipe policies)
 ├── core/                                   # Pure-Kotlin unit-tested engines
-│   ├── UiNodeSnapshot.kt                   # BFS snapshot & config models
-│   ├── RuleMatcherEngine.kt                # Weighted scorer, locale escape & WebView guard
+│   ├── UiNodeSnapshot.kt                   # BFS snapshot, InstagramEscapeTarget & config models
+│   ├── RuleMatcherEngine.kt                # Weighted scorer, slot-ordered DM/Home escape & Reel signature
 │   ├── LocaleKeywords.kt                   # EN/HI/TE/TA/ES/PT/ID keyword dictionary
-│   ├── BehavioralGuards.kt                 # 1-Reel limit, velocity, friction, rage & tab cache
+│   ├── BehavioralGuards.kt                 # 1-Reel state machine, velocity, friction, rage & target-keyed cache
 │   ├── AnalyticsAndRulePacks.kt            # Profiles, 7x24 heatmap, Learn Screen & pure-Kotlin JSON
 │   ├── SettingsTamperDetector.kt           # OEM-aware guard (activation-safe Device Admin)
 │   ├── MonotonicLockClock.kt               # Anti-clock-tamper monotonic timekeeper
@@ -123,7 +133,7 @@ app/src/main/java/com/focusscalpel/app/
 │   └── PackageAddedReceiver.kt             # Dynamically registered newly-installed browser guard
 ├── service/
 │   ├── ScalpelAccessibilityService.kt      # Fast-path BFS AccessibilityService
-│   └── FocusQuickTileService.kt            # Quick Settings tile toggling Study Mode
+│   └── FocusQuickTileService.kt            # Quick Settings tile toggling Study Mode symmetrically
 ├── ui/                                     # OLED Theme, custom icons, 4 screens & dialogs
 ├── util/
 │   ├── ProtectionHelpers.kt                # OEM-safe Device Admin launcher, health & safe uninstall
@@ -135,7 +145,8 @@ app/src/test/java/com/focusscalpel/app/core/
 ├── RuleMatcherEngineTest.kt                # 18 tests
 ├── SettingsTamperDetectorTest.kt           # 6 tests
 ├── MonotonicLockClockAndUnlockPolicyTest.kt # 8 tests
-└── V12FeaturesAndAdminFixTest.kt           # 8 tests
+├── V12FeaturesAndAdminFixTest.kt           # 8 tests
+└── V121FixesTest.kt                        # 6 tests
 ```
 
 ---
@@ -145,7 +156,7 @@ app/src/test/java/com/focusscalpel/app/core/
 Requires JDK 17+ and Android SDK (Platform 35, Build-Tools 35.0.0).
 
 ```bash
-# Run JVM unit tests (40 tests)
+# Run JVM unit tests (46 tests)
 ./gradlew testDebugUnitTest --no-daemon
 
 # Run Android lint

@@ -14,7 +14,8 @@ object LocaleKeywords {
     )
 
     val DIRECT_LABELS: Set<String> = setOf(
-        "direct", "messages", "chats", "संदेश", "చాట్", "సందేశాలు",
+        "direct", "direct messages", "messages", "messaging", "chats",
+        "संदेश", "చాట్", "సందేశాలు",
         "செய்திகள்", "mensajes", "mensagens", "pesan"
     )
 
@@ -89,7 +90,11 @@ object LocaleKeywords {
                 normalized == "$target tab" ||
                 normalized.startsWith("$target,") ||
                 normalized.startsWith("$target ·") ||
-                normalized.startsWith("$target (")
+                normalized.startsWith("$target (") ||
+                normalized.startsWith("$target -") ||
+                (normalized.startsWith("$target ") && normalized.drop(target.length + 1).let { rest ->
+                    rest.firstOrNull()?.isDigit() == true || rest.startsWith("unread") || rest.startsWith("new")
+                })
         }
     }
 

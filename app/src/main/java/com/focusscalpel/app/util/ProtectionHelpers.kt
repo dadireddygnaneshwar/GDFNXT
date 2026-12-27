@@ -231,7 +231,7 @@ object NotificationHelper {
         nm.createNotificationChannel(unlockChannel)
     }
 
-    fun buildGuardNotification(context: Context, strictArmed: Boolean): Notification {
+    fun buildGuardNotification(context: Context, strictArmed: Boolean, paused: Boolean = false): Notification {
         ensureChannels(context)
         val openIntent = PendingIntent.getActivity(
             context,
@@ -239,11 +239,15 @@ object NotificationHelper {
             Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val title = if (strictArmed) "FocusScalpel • Strict Armor Active" else "FocusScalpel • Guard Ready"
-        val text = if (strictArmed) {
-            "Short-form feeds & tamper settings are protected offline."
-        } else {
-            "Surgical short-form feed guard is running offline."
+        val title = when {
+            paused -> "FocusScalpel • Guard Paused"
+            strictArmed -> "FocusScalpel • Strict Armor Active"
+            else -> "FocusScalpel • Guard Ready"
+        }
+        val text = when {
+            paused -> "All surgical blocking is paused until resumed."
+            strictArmed -> "Short-form feeds & tamper settings are protected offline."
+            else -> "Surgical short-form feed guard is running offline."
         }
         return Notification.Builder(context, CHANNEL_GUARD)
             .setSmallIcon(R.drawable.ic_stat_scalpel)
@@ -283,11 +287,16 @@ object NotificationHelper {
         }
     }
 
-    fun updatePersistentGuardNotification(context: Context, enabled: Boolean, strictArmed: Boolean) {
+    fun updatePersistentGuardNotification(
+        context: Context,
+        enabled: Boolean,
+        strictArmed: Boolean,
+        paused: Boolean = false
+    ) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         if (enabled) {
             try {
-                nm.notify(NOTIF_ID_GUARD, buildGuardNotification(context, strictArmed))
+                nm.notify(NOTIF_ID_GUARD, buildGuardNotification(context, strictArmed, paused))
             } catch (_: SecurityException) {
             }
         } else {

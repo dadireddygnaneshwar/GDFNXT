@@ -62,7 +62,9 @@ class RuleMatcherEngine {
         focusedPackage: String = root.packageName,
         screenWidth: Int = root.width,
         screenHeight: Int = root.height,
-        isKeyboardOpen: Boolean = false
+        isKeyboardOpen: Boolean = false,
+        lastSafeInstagramTab: InstagramSafeTab = InstagramSafeTab.UNKNOWN,
+        preferDmEscape: Boolean = false
     ): BlockDecision? {
         val pkg = focusedPackage.ifEmpty { root.packageName }
         if (pkg.isEmpty()) return null
@@ -82,7 +84,16 @@ class RuleMatcherEngine {
         if ((config.blockInstagramReels || config.blockInstagramExplore || config.blockInstagramStories) &&
             pkg in INSTAGRAM_PACKAGES
         ) {
-            evaluateInstagram(nodes, config, inferredW, inferredH, isKeyboardOpen, isLandscapeMedia)?.let { return it }
+            evaluateInstagram(
+                nodes = nodes,
+                config = config,
+                screenWidth = inferredW,
+                screenHeight = inferredH,
+                isKeyboardOpen = isKeyboardOpen,
+                isLandscapeMedia = isLandscapeMedia,
+                lastSafeInstagramTab = lastSafeInstagramTab,
+                preferDmEscape = preferDmEscape
+            )?.let { return it }
         }
         if (config.blockBrowserShortsUrls && isBrowserPackage(pkg, config)) {
             evaluateBrowser(nodes, allowGenericWebViewBar = false)?.let { return it }
@@ -102,6 +113,22 @@ class RuleMatcherEngine {
         return null
     }
 
+    fun resolveInstagramEscapeTargets(
+        config: RuleConfig,
+        lastSafeTab: InstagramSafeTab = InstagramSafeTab.UNKNOWN,
+        preferDmEscape: Boolean = false
+    ): List<String> = when (config.instagramEscapeTarget) {
+        InstagramEscapeTarget.DIRECT_MESSAGES -> INSTAGRAM_ESCAPE_TABS_DM_FIRST
+        InstagramEscapeTarget.HOME -> INSTAGRAM_ESCAPE_TABS_HOME_FIRST
+        InstagramEscapeTarget.SMART_DM_OR_LAST -> {
+            if (preferDmEscape || lastSafeTab == InstagramSafeTab.DIRECT) {
+                INSTAGRAM_ESCAPE_TABS_DM_FIRST
+            } else {
+                INSTAGRAM_ESCAPE_TABS_HOME_FIRST
+            }
+        }
+    }
+
     fun isBrowserPackage(pkg: String, config: RuleConfig): Boolean {
         return pkg in BROWSER_PACKAGES || config.extraBrowserPackages.any { it.trim() == pkg }
     }
@@ -113,7 +140,9 @@ class RuleMatcherEngine {
     fun shouldBlockBottomTabClick(
         clickedNode: UiNodeSnapshot,
         config: RuleConfig,
-        screenHeight: Int = 0
+        screenHeight: Int = 0,
+        lastSafeInstagramTab: InstagramSafeTab = InstagramSafeTab.UNKNOWN,
+        preferDmEscape: Boolean = false
     ): BlockDecision? {
         val pkg = clickedNode.packageName
         if (pkg.isEmpty()) return null
@@ -138,7 +167,7 @@ class RuleMatcherEngine {
                     platform = "Instagram",
                     reason = "Instagram Reels tab blocked",
                     escapeStrategy = EscapeStrategy.CLICK_NAV_THEN_BACK,
-                    preferredNavTargets = INSTAGRAM_ESCAPE_TABS,
+                    preferredNavTargets = resolveInstagramEscapeTargets(config, lastSafeInstagramTab, preferDmEscape),
                     confidenceScore = 95,
                     matchedSignals = listOf("ig_reels_tab_tap")
                 )
@@ -201,8 +230,9 @@ class RuleMatcherEngine {
 
     /**
      * Geometry-verified bottom navigation bar escape resolver.
-     * NEVER matches arbitrary substrings like "Profile picture of @user" or captions
-     * inside a Reel/Short player — preventing accidental channel/profile jumps!
+     * Matches per preferred target slot (ID first, then exact multi-language label) so
+     * e.g. Direct/Messages with an obfuscated ID still beats Home's feed_tab when DM is preferred!
+     * NEVER matches arbitrary substrings like "Profile picture of @user" or captions.
      */
     fun findSafeEscapeTarget(
         nodes: List<UiNodeSnapshot>,
@@ -218,42 +248,79 @@ class RuleMatcherEngine {
         }
         if (bottomBarNodes.isEmpty()) return null
 
-        val safeIds = when (platform.lowercase()) {
-            "instagram" -> IG_SAFE_NAV_IDS
+        val plat = platform.lowercase()
+
+        // Priority 1: Resolve each preferred target slot in order (resource ID, then exact/locale label).
+        for (target in preferredTargets) {
+            val targetLower = target.trim().lowercase()
+            if (targetLower.isEmpty()) continue
+            val slotIds = safeNavIdsForTarget(plat, targetLower)
+            for (idToken in slotIds) {
+                val idHit = bottomBarNodes.firstOrNull { node ->
+                    !node.isSelected && (node.shortIdLower == idToken || node.shortIdLower.endsWith(idToken))
+                }
+                if (idHit != null) return idHit
+            }
+            val exactHit = bottomBarNodes.firstOrNull { node ->
+                !node.isSelected &&
+                    (isExactTabLabel(node.text.trim().lowercase(), targetLower) ||
+                        isExactTabLabel(node.contentDescription.trim().lowercase(), targetLower))
+            }
+            if (exactHit != null) return exactHit
+
+            val slotLocale = LocaleKeywords.expandPreferredTargets(listOf(targetLower))
+            val localeHit = bottomBarNodes.firstOrNull { node ->
+                !node.isSelected &&
+                    (LocaleKeywords.matchesExactOrTab(node.text.trim().lowercase(), slotLocale) ||
+                        LocaleKeywords.matchesExactOrTab(node.contentDescription.trim().lowercase(), slotLocale))
+            }
+            if (localeHit != null) return localeHit
+        }
+
+        // Priority 2: Fallback to any platform-known safe nav ID not yet matched.
+        val fallbackIds = when (plat) {
+            "instagram" -> if (preferredTargetKind(preferredTargets) == "direct") {
+                IG_SAFE_NAV_IDS_DM_FIRST
+            } else {
+                IG_SAFE_NAV_IDS_HOME_FIRST
+            }
             "youtube" -> YT_SAFE_NAV_IDS
             "facebook" -> FB_SAFE_NAV_IDS
             "snapchat" -> SNAP_SAFE_NAV_IDS
             else -> emptyList()
         }
-
-        // Priority 1: Exact known safe bottom-nav resource ID (Home tab first, never profile avatar).
-        for (idToken in safeIds) {
+        for (idToken in fallbackIds) {
             val hit = bottomBarNodes.firstOrNull { node ->
                 !node.isSelected && (node.shortIdLower == idToken || node.shortIdLower.endsWith(idToken))
             }
             if (hit != null) return hit
         }
 
-        // Priority 2: Exact normalized multi-language bottom-bar tab label (NEVER substring match!).
-        val expandedTargets = LocaleKeywords.expandPreferredTargets(preferredTargets)
-        for (target in preferredTargets) {
-            val targetLower = target.trim().lowercase()
-            if (targetLower.isEmpty()) continue
-            val hit = bottomBarNodes.firstOrNull { node ->
-                !node.isSelected &&
-                    (isExactTabLabel(node.text.trim().lowercase(), targetLower) ||
-                        isExactTabLabel(node.contentDescription.trim().lowercase(), targetLower))
-            }
-            if (hit != null) return hit
-        }
-        val localeHit = bottomBarNodes.firstOrNull { node ->
-            !node.isSelected &&
-                (LocaleKeywords.matchesExactOrTab(node.text.trim().lowercase(), expandedTargets) ||
-                    LocaleKeywords.matchesExactOrTab(node.contentDescription.trim().lowercase(), expandedTargets))
-        }
-        if (localeHit != null) return localeHit
-
         return null
+    }
+
+    private fun safeNavIdsForTarget(platformLower: String, targetLower: String): List<String> = when (platformLower) {
+        "instagram" -> when (targetLower) {
+            "direct", "messages", "direct messages", "messaging" -> listOf("direct_tab")
+            "home" -> listOf("feed_tab")
+            else -> emptyList()
+        }
+        "youtube" -> when (targetLower) {
+            "home" -> listOf("tab_home", "pivot_home")
+            "subscriptions" -> listOf("tab_subscriptions", "pivot_subscriptions")
+            else -> emptyList()
+        }
+        "facebook" -> when (targetLower) {
+            "home" -> listOf("news_feed_tab")
+            "marketplace" -> listOf("marketplace_tab")
+            else -> emptyList()
+        }
+        "snapchat" -> when (targetLower) {
+            "chat" -> listOf("chat_tab")
+            "camera" -> listOf("camera_tab")
+            else -> emptyList()
+        }
+        else -> emptyList()
     }
 
     fun isSafeBottomNavCandidate(
@@ -466,7 +533,9 @@ class RuleMatcherEngine {
         screenWidth: Int,
         screenHeight: Int,
         isKeyboardOpen: Boolean,
-        isLandscapeMedia: Boolean
+        isLandscapeMedia: Boolean,
+        lastSafeInstagramTab: InstagramSafeTab = InstagramSafeTab.UNKNOWN,
+        preferDmEscape: Boolean = false
     ): BlockDecision? {
         var inDirectSafeZone = false
         var hasFocusedSearchInput = false
@@ -576,6 +645,8 @@ class RuleMatcherEngine {
             false
         }
 
+        val escapeTargets = resolveInstagramEscapeTargets(config, lastSafeInstagramTab, preferDmEscape)
+
         // Weighted multi-signal Reels scoring (threshold = 60).
         if (config.blockInstagramReels && !isLandscapeMedia) {
             var score = 0
@@ -623,8 +694,8 @@ class RuleMatcherEngine {
                     },
                     platform = "Instagram",
                     reason = "Instagram Reels blocked",
-                    escapeStrategy = EscapeStrategy.CLICK_NAV_THEN_BACK,
-                    preferredNavTargets = INSTAGRAM_ESCAPE_TABS,
+                    escapeStrategy = if (preferDmEscape) EscapeStrategy.BACK_THEN_NAV else EscapeStrategy.CLICK_NAV_THEN_BACK,
+                    preferredNavTargets = escapeTargets,
                     confidenceScore = score,
                     matchedSignals = signals
                 )
@@ -637,7 +708,7 @@ class RuleMatcherEngine {
                 platform = "Instagram",
                 reason = "Instagram Stories blocked",
                 escapeStrategy = EscapeStrategy.CLICK_NAV_THEN_BACK,
-                preferredNavTargets = INSTAGRAM_ESCAPE_TABS,
+                preferredNavTargets = escapeTargets,
                 confidenceScore = 80,
                 matchedSignals = listOf("reel_viewer_root(+80)")
             )
@@ -656,7 +727,7 @@ class RuleMatcherEngine {
                 platform = "Instagram",
                 reason = "Instagram Explore blocked (Search stays usable)",
                 escapeStrategy = EscapeStrategy.CLICK_NAV_THEN_BACK,
-                preferredNavTargets = INSTAGRAM_ESCAPE_TABS,
+                preferredNavTargets = escapeTargets,
                 confidenceScore = expScore.coerceAtLeast(60),
                 matchedSignals = listOfNotNull(
                     if (exploreTabSelected) "explore_tab(+50)" else null,
@@ -666,6 +737,128 @@ class RuleMatcherEngine {
         }
 
         return null
+    }
+
+    /** True when Instagram is showing DMs/threads safely (and NOT an active Reels viewer or selected Reels tab). */
+    fun isInstagramDirectScreen(nodes: List<UiNodeSnapshot>, screenHeight: Int = 0): Boolean {
+        var hasDirectIndicator = false
+        for (node in nodes) {
+            val id = node.shortIdLower
+            val text = node.text.trim().lowercase()
+            val desc = node.contentDescription.trim().lowercase()
+            if (IG_REELS_CONTAINER_IDS.any { id.contains(it) }) return false
+            val inBottomBar = screenHeight <= 0 || !node.hasBounds || node.centerY >= (screenHeight * 0.82f)
+            if (node.isSelected && inBottomBar &&
+                (id.contains("clips_tab") ||
+                    LocaleKeywords.matchesExactOrTab(text, LocaleKeywords.REELS_LABELS) ||
+                    LocaleKeywords.matchesExactOrTab(desc, LocaleKeywords.REELS_LABELS))
+            ) {
+                return false
+            }
+            if (IG_DIRECT_SAFE_IDS.any { id.contains(it) }) {
+                hasDirectIndicator = true
+            }
+            if (node.isSelected && inBottomBar &&
+                (id.contains("direct_tab") ||
+                    LocaleKeywords.matchesExactOrTab(text, LocaleKeywords.DIRECT_LABELS) ||
+                    LocaleKeywords.matchesExactOrTab(desc, LocaleKeywords.DIRECT_LABELS))
+            ) {
+                hasDirectIndicator = true
+            }
+        }
+        return hasDirectIndicator
+    }
+
+    /** Detects which safe bottom-nav tab is currently selected inside Instagram. */
+    fun detectInstagramSafeTab(nodes: List<UiNodeSnapshot>, screenHeight: Int = 0): InstagramSafeTab {
+        for (node in nodes) {
+            if (!node.isSelected) continue
+            val inBottomBar = screenHeight <= 0 || !node.hasBounds || node.centerY >= (screenHeight * 0.82f)
+            if (!inBottomBar) continue
+            val id = node.shortIdLower
+            val text = node.text.trim().lowercase()
+            val desc = node.contentDescription.trim().lowercase()
+            if (id.contains("direct_tab") ||
+                LocaleKeywords.matchesExactOrTab(text, LocaleKeywords.DIRECT_LABELS) ||
+                LocaleKeywords.matchesExactOrTab(desc, LocaleKeywords.DIRECT_LABELS)
+            ) {
+                return InstagramSafeTab.DIRECT
+            }
+            if (id.contains("feed_tab") ||
+                LocaleKeywords.matchesExactOrTab(text, LocaleKeywords.HOME_LABELS) ||
+                LocaleKeywords.matchesExactOrTab(desc, LocaleKeywords.HOME_LABELS)
+            ) {
+                return InstagramSafeTab.HOME
+            }
+        }
+        return InstagramSafeTab.UNKNOWN
+    }
+
+    /**
+     * Extracts a stable Reel/Short identity tag (`creator:<norm>` or `audio:<norm>`) so the
+     * 1-Reel Limit detects swiping to Reel #2 even when ViewPager2 omits fromIndex/toIndex.
+     */
+    fun extractReelSignature(nodes: List<UiNodeSnapshot>): String {
+        var creatorCandidate = ""
+        var audioCandidate = ""
+        for (node in nodes) {
+            val id = node.shortIdLower
+            val desc = node.contentDescription.trim()
+            val text = node.text.trim()
+            val descLow = desc.lowercase()
+
+            if (creatorCandidate.isEmpty()) {
+                val fromAvatar = when {
+                    descLow.startsWith("profile picture of ") -> desc.substring(19).trim()
+                    descLow.startsWith("reel by ") -> desc.substring(8).trim()
+                    else -> ""
+                }
+                val fromId = if (
+                    id.contains("clips_author_username") ||
+                    id.contains("reel_author") ||
+                    id.contains("channel_name") ||
+                    id.endsWith("author_username") ||
+                    id.endsWith("username")
+                ) {
+                    text.ifBlank { desc }
+                } else {
+                    ""
+                }
+                val fromHandle = if (text.startsWith("@") && text.length in 3..36 && !text.contains(" ")) {
+                    text
+                } else {
+                    ""
+                }
+                val raw = fromAvatar.ifBlank { fromId }.ifBlank { fromHandle }
+                val norm = normalizeSignatureToken(raw)
+                if (norm.length >= 2) {
+                    creatorCandidate = norm
+                }
+            }
+
+            if (audioCandidate.isEmpty() &&
+                (id.contains("music_label") || id.contains("audio_title") ||
+                    descLow.startsWith("original audio") || descLow.startsWith("audio:"))
+            ) {
+                val norm = normalizeSignatureToken(text.ifBlank { desc })
+                if (norm.length >= 4) {
+                    audioCandidate = norm
+                }
+            }
+        }
+        return when {
+            creatorCandidate.isNotEmpty() -> "creator:$creatorCandidate"
+            audioCandidate.isNotEmpty() -> "audio:$audioCandidate"
+            else -> ""
+        }
+    }
+
+    private fun normalizeSignatureToken(raw: String): String {
+        return raw.trim()
+            .lowercase()
+            .removePrefix("@")
+            .replace(Regex("[^a-z0-9._]"), "")
+            .take(40)
     }
 
     private fun classifyReelRailAction(text: String, desc: String, id: String): String? {
@@ -867,12 +1060,24 @@ class RuleMatcherEngine {
         val SNAPCHAT_PACKAGES: Set<String> = setOf("com.snapchat.android")
 
         val YOUTUBE_ESCAPE_TABS = listOf("Home", "Subscriptions")
-        // Intentionally prefer Home -> Direct; NEVER use generic "Profile" fallback that can click creator avatars.
-        val INSTAGRAM_ESCAPE_TABS = listOf("Home", "Direct", "Messages")
+        // Intentionally NEVER use generic "Profile" fallback that can click creator avatars.
+        val INSTAGRAM_ESCAPE_TABS_DM_FIRST = listOf("Direct", "Messages", "Home")
+        val INSTAGRAM_ESCAPE_TABS_HOME_FIRST = listOf("Home", "Direct", "Messages")
+        val INSTAGRAM_ESCAPE_TABS = INSTAGRAM_ESCAPE_TABS_DM_FIRST
         val FACEBOOK_ESCAPE_TABS = listOf("Home", "Marketplace", "Menu")
         val SNAPCHAT_ESCAPE_TABS = listOf("Chat", "Camera")
 
-        private val IG_SAFE_NAV_IDS = listOf("feed_tab", "direct_tab")
+        fun preferredTargetKind(preferredTargets: List<String>): String {
+            val first = preferredTargets.firstOrNull()?.trim()?.lowercase().orEmpty()
+            return when (first) {
+                "direct", "messages", "direct messages", "messaging" -> "direct"
+                "home" -> "home"
+                else -> first.ifEmpty { "home" }
+            }
+        }
+
+        private val IG_SAFE_NAV_IDS_DM_FIRST = listOf("direct_tab", "feed_tab")
+        private val IG_SAFE_NAV_IDS_HOME_FIRST = listOf("feed_tab", "direct_tab")
         private val YT_SAFE_NAV_IDS = listOf("tab_home", "tab_subscriptions", "pivot_home", "pivot_subscriptions")
         private val FB_SAFE_NAV_IDS = listOf("news_feed_tab", "marketplace_tab")
         private val SNAP_SAFE_NAV_IDS = listOf("chat_tab", "camera_tab")

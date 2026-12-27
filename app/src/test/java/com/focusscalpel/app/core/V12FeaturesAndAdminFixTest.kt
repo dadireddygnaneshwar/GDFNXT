@@ -161,16 +161,20 @@ class V12FeaturesAndAdminFixTest {
             rageCooldownMs = 300_000L
         )
 
-        // 1-Reel Limit: first video index allowed, swipe to index 1 immediately blocked
+        // 1-Reel Limit: ARMED from messaging -> enters WATCHING_REEL_1 -> settle scroll allowed -> swipe after settle blocked
         guards.grantSingleReelFromSafeOrigin("com.instagram.android", 1000L, singleReelEnabled = true)
         assertTrue(guards.isSingleReelAllowanceActive("com.instagram.android", 1500L))
+        assertEquals(
+            SingleReelCheckResult.ALLOW_REEL_1,
+            guards.checkSingleReelEntryOrContinuation("com.instagram.android", "ig_reels_container", 1500L, singleReelEnabled = true)
+        )
         assertFalse(
             guards.onScrollEvent("com.instagram.android", 0, 0, 0, 2000L, false, emptySet()).triggeredSingleReelLimit
         )
         assertTrue(
-            guards.onScrollEvent("com.instagram.android", 1, 1, 500, 3000L, false, emptySet()).triggeredSingleReelLimit
+            guards.onScrollEvent("com.instagram.android", 1, 1, 500, 3200L, false, emptySet()).triggeredSingleReelLimit
         )
-        assertFalse(guards.isSingleReelAllowanceActive("com.instagram.android", 3100L))
+        assertFalse(guards.isSingleReelAllowanceActive("com.instagram.android", 3300L))
 
         // Scroll velocity: 5 snaps inside 15s triggers doomscroll warning
         var triggered = false

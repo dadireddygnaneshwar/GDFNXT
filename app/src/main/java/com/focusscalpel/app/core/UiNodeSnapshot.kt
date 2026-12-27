@@ -72,10 +72,18 @@ data class UiNodeSnapshot(
 enum class EscapeStrategy {
     /** Attempt clicking one of [BlockDecision.preferredNavTargets], else GLOBAL_ACTION_BACK. */
     CLICK_NAV_THEN_BACK,
+    /** Fire GLOBAL_ACTION_BACK first (e.g., returning to a DM thread), else click safe nav tab. */
+    BACK_THEN_NAV,
     /** Fire GLOBAL_ACTION_BACK only (e.g., browser URL bar Shorts redirect). */
     BACK_ONLY,
     /** Fire GLOBAL_ACTION_BACK and escalate to GLOBAL_ACTION_HOME if still stuck. */
     BACK_THEN_HOME
+}
+
+enum class InstagramEscapeTarget(val label: String) {
+    DIRECT_MESSAGES("Direct (DMs)"),
+    SMART_DM_OR_LAST("Smart (DM / Last)"),
+    HOME("Home Feed")
 }
 
 data class BlockDecision(
@@ -106,6 +114,7 @@ data class RuleConfig(
     val blockInstagramReels: Boolean = true,
     val blockInstagramExplore: Boolean = true,
     val blockInstagramStories: Boolean = false,
+    val instagramEscapeTarget: InstagramEscapeTarget = InstagramEscapeTarget.DIRECT_MESSAGES,
     val blockBrowserShortsUrls: Boolean = true,
     val blockEmbeddedWebViews: Boolean = true,
     val extraBrowserPackages: Set<String> = emptySet(),

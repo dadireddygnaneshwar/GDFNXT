@@ -61,6 +61,7 @@ import com.focusscalpel.app.util.ProtectionHelpers
 @Composable
 fun ShieldScreen(
     health: ProtectionHealth,
+    guardMasterEnabled: Boolean,
     strictArmed: Boolean,
     maintenanceActive: Boolean,
     maintenanceRemainingMs: Long,
@@ -74,6 +75,7 @@ fun ShieldScreen(
     tamperBlocked: Int,
     minutesSavedTotal: Int,
     streakDays: Int,
+    onToggleMasterGuard: (Boolean) -> Unit,
     onSelectProfile: (FocusProfile) -> Unit,
     onStartPomodoro: (Int) -> Unit,
     onCancelPomodoro: () -> Unit,
@@ -92,6 +94,7 @@ fun ShieldScreen(
     val clock = remember { MonotonicLockClock() }
     val oemGuide = remember { OemSurvivalGuide.forManufacturer(Build.MANUFACTURER) }
     val pomodoroRemMs = (pomodoroEndWallMs - System.currentTimeMillis()).coerceAtLeast(0L)
+    val masterSwitchLocked = strictArmed && !maintenanceActive
 
     val statusColor: Color
     val statusHeadline: String
@@ -105,6 +108,11 @@ fun ShieldScreen(
             } else {
                 "Weekly scheduled window active"
             }
+        }
+        !guardMasterEnabled -> {
+            statusColor = FocusColors.StrictAmber
+            statusHeadline = "PAUSED"
+            statusSub = "All blocking, intent pauses & lockouts are OFF"
         }
         !health.accessibilityEnabled -> {
             statusColor = FocusColors.StrictAmber
@@ -172,6 +180,7 @@ fun ShieldScreen(
                     style = Stroke(width = stroke)
                 )
                 val sweep = when {
+                    !guardMasterEnabled -> 90f
                     !health.accessibilityEnabled -> 110f
                     maintenanceActive -> 230f
                     else -> 360f
@@ -188,7 +197,7 @@ fun ShieldScreen(
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
-                    imageVector = if (strictArmed && !maintenanceActive) ScalpelIcons.Armor else ScalpelIcons.Shield,
+                    imageVector = if (strictArmed && !maintenanceActive && guardMasterEnabled) ScalpelIcons.Armor else ScalpelIcons.Shield,
                     contentDescription = null,
                     tint = statusColor,
                     modifier = Modifier.size(28.dp)
@@ -212,6 +221,28 @@ fun ShieldScreen(
                     modifier = Modifier.padding(horizontal = 24.dp)
                 )
             }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Master Protection Guard Switch
+        InstrumentCard(
+            borderColor = if (guardMasterEnabled) FocusColors.ShieldEmerald.copy(alpha = 0.5f) else FocusColors.StrictAmber.copy(alpha = 0.7f)
+        ) {
+            ToggleRow(
+                title = "Master Protection Guard",
+                subtitle = if (masterSwitchLocked) {
+                    "Locked ON while Strict Mode is armed. Enter Safe Maintenance Mode to pause."
+                } else if (guardMasterEnabled) {
+                    "Turn OFF to pause all feed blocking, intent pauses & active lockouts immediately."
+                } else {
+                    "PAUSED — Accessibility stays installed, zero events are blocked."
+                },
+                checked = guardMasterEnabled,
+                enabled = !masterSwitchLocked,
+                accentColor = if (guardMasterEnabled) FocusColors.ShieldEmerald else FocusColors.StrictAmber,
+                onCheckedChange = onToggleMasterGuard
+            )
         }
 
         Spacer(Modifier.height(10.dp))
@@ -501,7 +532,7 @@ fun ShieldScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "v1.2.0 • 100% OFFLINE • ZERO INTERNET PERMISSION",
+                text = "v1.2.1 • 100% OFFLINE • ZERO INTERNET PERMISSION",
                 style = TabularMonoStyle.copy(fontSize = 10.sp, letterSpacing = 0.8.sp, color = FocusColors.ShieldEmerald),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp)
