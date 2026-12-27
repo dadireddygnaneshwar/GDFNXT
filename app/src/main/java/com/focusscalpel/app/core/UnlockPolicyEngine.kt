@@ -55,6 +55,9 @@ data class UnlockPolicyConfig(
     val weeklyWindow: WeeklyWindow = WeeklyWindow(),
     val boredomGateEnabled: Boolean = false,
     val boredomChallengeType: BoredomChallengeType = BoredomChallengeType.HASH_TRANSCRIPTION,
+    val totpEnabled: Boolean = false,
+    val totpSecretBase32: String = "",
+    val totpConfirmed: Boolean = false,
     val recoveryKeyHashHex: String = "",
     val recoveryKeySaltHex: String = "",
     val recoveryKeyConfirmed: Boolean = false
@@ -204,9 +207,12 @@ object UnlockPolicyEngine {
     /** Ensures Strict Mode cannot be armed without a confirmed recovery key and at least one safe unlock path. */
     fun validateCanArmStrictMode(policy: UnlockPolicyConfig): ArmValidationResult {
         val reasons = mutableListOf<String>()
-        val hasPath = policy.cooldownEnabled || policy.weeklyWindow.enabled || policy.boredomGateEnabled
+        val hasPath = policy.cooldownEnabled ||
+            policy.weeklyWindow.enabled ||
+            policy.boredomGateEnabled ||
+            (policy.totpEnabled && policy.totpSecretBase32.isNotBlank() && policy.totpConfirmed)
         if (!hasPath) {
-            reasons.add("Enable at least one Safe Unlock condition (Cooldown, Weekly Window, or Boredom Gate).")
+            reasons.add("Enable at least one Safe Unlock condition (Cooldown, Weekly Window, Boredom Gate, or TOTP).")
         }
         if (policy.recoveryKeyHashHex.isBlank() || policy.recoveryKeySaltHex.isBlank()) {
             reasons.add("Generate an offline Master Recovery Key before arming.")

@@ -8,6 +8,8 @@ import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.focusscalpel.app.data.FocusStore
 import com.focusscalpel.app.util.NotificationHelper
+import com.focusscalpel.app.util.ProtectionHelpers
+import com.focusscalpel.app.widget.FocusStatusWidgetProvider
 import java.util.concurrent.TimeUnit
 
 /**
@@ -24,6 +26,15 @@ class ClockHeartbeatWorker(
         val unlocked = store.tickMonotonicClock()
         if (unlocked) {
             NotificationHelper.postMaintenanceUnlockedNotification(applicationContext)
+        }
+        if (store.checkAndCompletePomodoro()) {
+            FocusStatusWidgetProvider.updateAll(applicationContext)
+        }
+        // Detect if OEM RAM killer disabled AccessibilityService while Strict Mode is armed.
+        if (store.isStrictModeArmed() && !store.isMaintenanceModeActive() &&
+            !ProtectionHelpers.isAccessibilityEnabled(applicationContext)
+        ) {
+            NotificationHelper.postServiceKilledAlert(applicationContext)
         }
         return Result.success()
     }

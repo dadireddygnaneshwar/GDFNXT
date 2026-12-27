@@ -20,19 +20,21 @@ class SettingsTamperDetector(
      */
     fun evaluateWindows(
         windows: List<UiNodeSnapshot>,
-        config: TamperGuardConfig
+        config: TamperGuardConfig,
+        isDeviceAdminActive: Boolean = true
     ): TamperDecision? {
         if (windows.isEmpty()) return null
         val targetWindows = if (config.inspectAllWindows) windows else listOf(windows.first())
         for (window in targetWindows) {
-            evaluateWindow(window, config)?.let { return it }
+            evaluateWindow(window, config, isDeviceAdminActive)?.let { return it }
         }
         return null
     }
 
     fun evaluateWindow(
         root: UiNodeSnapshot,
-        config: TamperGuardConfig
+        config: TamperGuardConfig,
+        isDeviceAdminActive: Boolean = true
     ): TamperDecision? {
         val pkg = root.packageName
         if (pkg !in MONITORED_PACKAGES) return null
@@ -80,17 +82,28 @@ class SettingsTamperDetector(
             }
         }
 
-        // 2. Device Admin Guard
+        // 2. Device Admin Guard — CRITICAL FIX:
+        // Never block the activation screen when Device Admin is NOT yet granted!
+        // Only block deactivation/removal or when Device Admin is already active.
         if (config.guardDeviceAdmin && mentionsSelf) {
-            val hasDeviceAdminContext = DEVICE_ADMIN_KEYWORDS.any { textBlob.contains(it) } ||
-                idBlob.contains("admin") ||
-                idBlob.contains("active_button")
-            if (hasDeviceAdminContext) {
-                return TamperDecision(
-                    category = TamperCategory.DEVICE_ADMIN_SETTINGS,
-                    reason = "Device Admin deactivation blocked while locked",
-                    matchedPackage = pkg
-                )
+            val isActivationOnly = !isDeviceAdminActive &&
+                (textBlob.contains("activate this device admin") ||
+                    textBlob.contains("activate device admin") ||
+                    textBlob.contains("enable device admin")) &&
+                !textBlob.contains("deactivate") &&
+                !textBlob.contains("uninstall")
+
+            if (!isActivationOnly) {
+                val hasDeviceAdminContext = DEVICE_ADMIN_KEYWORDS.any { textBlob.contains(it) } ||
+                    idBlob.contains("admin") ||
+                    idBlob.contains("active_button")
+                if (hasDeviceAdminContext) {
+                    return TamperDecision(
+                        category = TamperCategory.DEVICE_ADMIN_SETTINGS,
+                        reason = "Device Admin deactivation blocked while locked",
+                        matchedPackage = pkg
+                    )
+                }
             }
         }
 

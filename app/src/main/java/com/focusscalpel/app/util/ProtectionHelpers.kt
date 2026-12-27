@@ -72,15 +72,78 @@ object ProtectionHelpers {
         safeStart(context, intent)
     }
 
-    fun requestDeviceAdmin(context: Context) {
-        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+    fun buildDeviceAdminIntent(context: Context): Intent {
+        return Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
             putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent(context))
             putExtra(
                 DevicePolicyManager.EXTRA_ADD_EXPLANATION,
                 "Enables native Android uninstall blocking while Strict Mode is armed. Zero data-wipe permissions are requested."
             )
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // IMPORTANT: Do NOT set FLAG_ACTIVITY_NEW_TASK when launched from an Activity / ActivityResultLauncher!
         }
+    }
+
+    /**
+     * Multi-step OEM-safe Device Admin launcher (handles Pixel, Samsung OneUI, Xiaomi HyperOS,
+     * OPPO/Realme/OnePlus ColorOS/OxygenOS, and Vivo FuntouchOS). Returns diagnostic status text.
+     */
+    fun requestDeviceAdmin(context: Context, launchForResult: ((Intent) -> Unit)? = null): String {
+        if (isDeviceAdminActive(context)) {
+            return "Device Admin is already active."
+        }
+        val primary = buildDeviceAdminIntent(context)
+        if (launchForResult != null) {
+            try {
+                launchForResult(primary)
+                return "Opened Device Admin prompt."
+            } catch (_: Exception) {
+            }
+            // Explicit Settings DeviceAdminAdd fallback
+            try {
+                val explicit = Intent().apply {
+                    component = ComponentName("com.android.settings", "com.android.settings.DeviceAdminAdd")
+                    putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent(context))
+                    putExtra(
+                        DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                        "Enables native Android uninstall blocking while Strict Mode is armed."
+                    )
+                }
+                launchForResult(explicit)
+                return "Opened Device Admin screen (explicit)."
+            } catch (_: Exception) {
+            }
+        }
+        // Fallback when called outside ActivityResultLauncher or primary intent failed
+        if (safeStart(context, Intent(primary).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) {
+            return "Opened Device Admin prompt."
+        }
+        return openDeviceAdminSettingsFallback(context)
+    }
+
+    fun openDeviceAdminSettingsFallback(context: Context): String {
+        val candidates = listOf(
+            Intent().setComponent(
+                ComponentName("com.android.settings", "com.android.settings.Settings\$DeviceAdminSettingsActivity")
+            ),
+            Intent().setComponent(
+                ComponentName("com.android.settings", "com.android.settings.DeviceAdminSettings")
+            ),
+            Intent("android.settings.DEVICE_ADMIN_SETTINGS"),
+            Intent(Settings.ACTION_SECURITY_SETTINGS)
+        )
+        for (intent in candidates) {
+            if (safeStart(context, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) {
+                return "Open 'Device admin apps' → select FocusScalpel."
+            }
+        }
+        return "Could not open Device Admin settings automatically. Open Settings → Security → Device admin apps."
+    }
+
+    fun openAppInfoSettings(context: Context) {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         safeStart(context, intent)
     }
 
@@ -229,6 +292,50 @@ object NotificationHelper {
             }
         } else {
             nm.cancel(NOTIF_ID_GUARD)
+        }
+    }
+
+    fun postServiceKilledAlert(context: Context) {
+        ensureChannels(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val openIntent = PendingIntent.getActivity(
+            context,
+            2,
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = Notification.Builder(context, CHANNEL_UNLOCK)
+            .setSmallIcon(R.drawable.ic_stat_scalpel)
+            .setContentTitle("FocusScalpel Guard Stopped")
+            .setContentText("Your phone stopped AccessibilityService. Tap to re-enable FocusScalpel.")
+            .setAutoCancel(true)
+            .setContentIntent(openIntent)
+            .build()
+        try {
+            nm.notify(1003, notification)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    fun postNewBrowserAlert(context: Context, pkg: String) {
+        ensureChannels(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val openIntent = PendingIntent.getActivity(
+            context,
+            3,
+            Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = Notification.Builder(context, CHANNEL_UNLOCK)
+            .setSmallIcon(R.drawable.ic_stat_scalpel)
+            .setContentTitle("New Browser Guarded")
+            .setContentText("Auto-added $pkg to Shorts/Reels URL blocking.")
+            .setAutoCancel(true)
+            .setContentIntent(openIntent)
+            .build()
+        try {
+            nm.notify(1004, notification)
+        } catch (_: SecurityException) {
         }
     }
 }

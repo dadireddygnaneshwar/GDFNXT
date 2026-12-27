@@ -1,6 +1,7 @@
 package com.focusscalpel.app.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,10 +31,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.focusscalpel.app.core.AnalyticsSummary
 import com.focusscalpel.app.data.AuditEventType
 import com.focusscalpel.app.data.AuditLogEntry
 import java.text.SimpleDateFormat
@@ -50,6 +55,7 @@ private enum class LogFilter(val label: String) {
 @Composable
 fun AuditLogScreen(
     logs: List<AuditLogEntry>,
+    analytics: AnalyticsSummary,
     canSafeUninstall: Boolean,
     strictArmed: Boolean,
     onClearLogs: () -> Unit,
@@ -79,6 +85,78 @@ fun AuditLogScreen(
     ) {
         item {
             Spacer(Modifier.height(10.dp))
+            // Impulse Pattern 7x24 Heatmap (Canvas, zero charting library!)
+            InstrumentCard(borderColor = FocusColors.Border) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Impulse Pattern Heatmap (7×24)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = FocusColors.TextPrimary)
+                    StatusPill("${analytics.minutesSavedTotal}m saved", FocusColors.ShieldEmerald)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Streak: ${analytics.urgeSurvivalStreakDays} clean days • ${analytics.totalBlocked} total redirects • 100% local SQLite",
+                    fontSize = 11.sp,
+                    color = FocusColors.TextSecondary
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        listOf("M", "T", "W", "T", "F", "S", "S").forEach { d ->
+                            Text(
+                                d,
+                                style = TabularMonoStyle.copy(fontSize = 8.sp, color = FocusColors.TextMuted),
+                                modifier = Modifier.height(11.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(92.dp)
+                    ) {
+                        val cols = 24
+                        val rows = 7
+                        val gap = 2.dp.toPx()
+                        val cellW = (size.width - gap * (cols - 1)) / cols
+                        val cellH = (size.height - gap * (rows - 1)) / rows
+                        val maxVal = analytics.heatmap.maxCellCount.coerceAtLeast(1)
+                        for (r in 0 until rows) {
+                            for (c in 0 until cols) {
+                                val count = analytics.heatmap.matrix[r][c]
+                                val intensity = if (count == 0) 0f else (0.25f + 0.75f * (count.toFloat() / maxVal))
+                                val cellColor = when {
+                                    count == 0 -> Color(0xFF141B24)
+                                    intensity > 0.72f -> FocusColors.TamperRed.copy(alpha = intensity)
+                                    intensity > 0.45f -> FocusColors.StrictAmber.copy(alpha = intensity)
+                                    else -> FocusColors.ShieldEmerald.copy(alpha = intensity)
+                                }
+                                drawRoundRect(
+                                    color = cellColor,
+                                    topLeft = Offset(c * (cellW + gap), r * (cellH + gap)),
+                                    size = Size(cellW, cellH),
+                                    cornerRadius = CornerRadius(2.dp.toPx())
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(modifier = Modifier.fillMaxWidth().padding(start = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("00:00", style = TabularMonoStyle.copy(fontSize = 9.sp, color = FocusColors.TextMuted))
+                    Text("06:00", style = TabularMonoStyle.copy(fontSize = 9.sp, color = FocusColors.TextMuted))
+                    Text("12:00", style = TabularMonoStyle.copy(fontSize = 9.sp, color = FocusColors.TextMuted))
+                    Text("18:00", style = TabularMonoStyle.copy(fontSize = 9.sp, color = FocusColors.TextMuted))
+                    Text("23:00", style = TabularMonoStyle.copy(fontSize = 9.sp, color = FocusColors.TextMuted))
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(analytics.peakSuggestion, fontSize = 11.sp, color = FocusColors.SurgicalCyan)
+            }
+        }
+        item {
             // Safe Uninstall Card
             InstrumentCard(
                 borderColor = if (canSafeUninstall) FocusColors.SurgicalCyan else FocusColors.Border

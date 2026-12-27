@@ -278,7 +278,7 @@ class ShieldOverlayManager(private val service: AccessibilityService) {
                 ).apply {
                     gravity = Gravity.TOP or Gravity.START
                     x = 24
-                    y = 260
+                    y = 340
                 }
 
                 var initX = 0
@@ -340,11 +340,173 @@ class ShieldOverlayManager(private val service: AccessibilityService) {
         }
     }
 
+    private var windDownView: View? = null
+
+    /** Displays a non-blocking, touch-through warm dim veil during Evening Wind-Down bedtime window. */
+    fun updateWindDownDimCue(active: Boolean) {
+        mainHandler.post {
+            if (!active) {
+                windDownView?.let { runCatching { windowManager.removeView(it) } }
+                windDownView = null
+                return@post
+            }
+            if (windDownView != null) return@post
+            val veil = View(service).apply {
+                setBackgroundColor(Color.parseColor("#3D0A0C12"))
+            }
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                overlayWindowType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            )
+            try {
+                windowManager.addView(veil, params)
+                windDownView = veil
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** Adaptive Friction Gradient overlay: 5s or 15s pause with optional 30-min lockout button. */
+    fun showFrictionPauseOverlay(
+        platform: String,
+        seconds: Int,
+        offerLockout: Boolean,
+        onContinue: () -> Unit,
+        onLockout30m: () -> Unit,
+        onExitHome: () -> Unit
+    ) {
+        mainHandler.post {
+            if (intentView != null) return@post
+
+            val root = LinearLayout(service).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(72, 96, 72, 96)
+                setBackgroundColor(COLOR_OLED_OVERLAY)
+                isClickable = true
+            }
+            val badge = TextView(service).apply {
+                text = "FRICTION GRADIENT • ${platform.uppercase()}"
+                setTextColor(COLOR_AMBER)
+                textSize = 12f
+                typeface = Typeface.MONOSPACE
+                gravity = Gravity.CENTER
+            }
+            val heading = TextView(service).apply {
+                text = if (offerLockout) "Multiple redirects detected.\nTake a slow breath." else "Redirected back to safety.\nPause before continuing."
+                setTextColor(COLOR_TEXT_PRIMARY)
+                textSize = 20f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(0, 28, 0, 18)
+            }
+            val timer = TextView(service).apply {
+                text = "Resuming in ${seconds}s…"
+                setTextColor(COLOR_AMBER)
+                textSize = 15f
+                typeface = Typeface.MONOSPACE
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, 40)
+            }
+            val continueBtn = Button(service).apply {
+                text = "Wait ${seconds}s…"
+                isEnabled = false
+                alpha = 0.45f
+                setTextColor(COLOR_OLED)
+                background = roundedBg(COLOR_EMERALD, 28f)
+                setPadding(44, 24, 44, 24)
+                setOnClickListener {
+                    dismissIntentOverlay()
+                    onContinue()
+                }
+            }
+            root.addView(badge)
+            root.addView(heading)
+            root.addView(timer)
+            root.addView(continueBtn)
+
+            if (offerLockout) {
+                val lockoutBtn = Button(service).apply {
+                    text = "Enable 30-Min Lockout"
+                    setTextColor(COLOR_OLED)
+                    background = roundedBg(COLOR_AMBER, 28f)
+                    setPadding(44, 24, 44, 24)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = 24 }
+                    setOnClickListener {
+                        dismissIntentOverlay()
+                        onLockout30m()
+                    }
+                }
+                root.addView(lockoutBtn)
+            }
+
+            val exitBtn = Button(service).apply {
+                text = "Return Home"
+                setTextColor(COLOR_TEXT_PRIMARY)
+                background = roundedBg(COLOR_SLATE, 28f, strokeColor = COLOR_RED)
+                setPadding(44, 22, 44, 22)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = 24 }
+                setOnClickListener {
+                    dismissIntentOverlay()
+                    onExitHome()
+                }
+            }
+            root.addView(exitBtn)
+
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                overlayWindowType(),
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            )
+            try {
+                windowManager.addView(root, params)
+                intentView = root
+            } catch (_: Exception) {
+                return@post
+            }
+
+            var remaining = seconds
+            val tick = object : Runnable {
+                override fun run() {
+                    if (intentView == null) return
+                    if (remaining <= 0) {
+                        timer.text = "Pause complete."
+                        continueBtn.isEnabled = true
+                        continueBtn.alpha = 1f
+                        continueBtn.text = "Continue"
+                    } else {
+                        timer.text = "Resuming in ${remaining}s…"
+                        continueBtn.text = "Wait ${remaining}s…"
+                        remaining--
+                        mainHandler.postDelayed(this, 1_000L)
+                    }
+                }
+            }
+            intentCountdownRunnable = tick
+            mainHandler.post(tick)
+        }
+    }
+
     fun dismissAll() {
         mainHandler.post {
             dismissBannerImmediate()
             dismissIntentOverlay()
             dismissInspectorPill()
+            windDownView?.let { runCatching { windowManager.removeView(it) } }
+            windDownView = null
         }
     }
 

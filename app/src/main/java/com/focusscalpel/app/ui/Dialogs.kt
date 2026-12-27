@@ -567,3 +567,194 @@ fun AddCustomRuleDialog(
         }
     )
 }
+
+@Composable
+fun TotpSetupDialog(
+    onDismiss: () -> Unit,
+    onConfirmed: (secretBase32: String) -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val secret = remember { com.focusscalpel.app.core.TotpEngine.generateSecretBase32() }
+    val uri = remember(secret) { com.focusscalpel.app.core.TotpEngine.buildOtpAuthUri(secret) }
+    var testCode by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = FocusColors.ElevatedSlate,
+        title = { Text("Setup Offline TOTP Code", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "Give this secret to a trusted friend or store it in a separate authenticator app (Google Authenticator / Aegis / KeePass). 100% offline RFC 6238 — zero internet needed.",
+                    fontSize = 12.sp,
+                    color = FocusColors.TextSecondary
+                )
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = FocusColors.OledBlack,
+                    border = BorderStroke(1.dp, FocusColors.ShieldEmerald),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = com.focusscalpel.app.core.TotpEngine.formatSecretGrouped(secret),
+                        style = TabularMonoStyle.copy(fontSize = 13.sp, color = FocusColors.ShieldEmerald),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        val cb = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        cb?.setPrimaryClip(android.content.ClipData.newPlainText("FocusScalpel TOTP URI", uri))
+                    },
+                    border = BorderStroke(1.dp, FocusColors.SurgicalCyan),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Copy otpauth:// URI", color = FocusColors.SurgicalCyan, fontSize = 12.sp)
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = testCode,
+                    onValueChange = {
+                        testCode = it.filter { ch -> ch.isDigit() }.take(6)
+                        errorMsg = null
+                    },
+                    label = { Text("Verify 6-digit code from partner app") },
+                    singleLine = true,
+                    textStyle = TabularMonoStyle.copy(fontSize = 16.sp, color = FocusColors.TextPrimary),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (errorMsg != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(errorMsg!!, fontSize = 11.sp, color = FocusColors.TamperRed)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val ok = com.focusscalpel.app.core.TotpEngine.verifyCode(
+                        secretBase32 = secret,
+                        candidateCode = testCode,
+                        epochSeconds = System.currentTimeMillis() / 1000L
+                    )
+                    if (ok) onConfirmed(secret)
+                    else errorMsg = "Code mismatch — check device clock and secret."
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = FocusColors.ShieldEmerald)
+            ) {
+                Text("Enable TOTP", color = FocusColors.OledBlack, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = FocusColors.TextSecondary) }
+        }
+    )
+}
+
+@Composable
+fun TotpUnlockDialog(
+    secretBase32: String,
+    onDismiss: () -> Unit,
+    onUnlocked: () -> Unit
+) {
+    var code by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = FocusColors.ElevatedSlate,
+        title = { Text("Accountability TOTP Unlock", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
+        text = {
+            Column {
+                Text("Enter the current 6-digit RFC 6238 code to open 15-minute Safe Maintenance Mode.", fontSize = 12.sp, color = FocusColors.TextSecondary)
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = {
+                        code = it.filter { ch -> ch.isDigit() }.take(6)
+                        errorMsg = null
+                    },
+                    placeholder = { Text("000000", style = TabularMonoStyle) },
+                    singleLine = true,
+                    textStyle = TabularMonoStyle.copy(fontSize = 20.sp, letterSpacing = 4.sp, color = FocusColors.TextPrimary),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (errorMsg != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(errorMsg!!, fontSize = 11.sp, color = FocusColors.TamperRed)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val ok = com.focusscalpel.app.core.TotpEngine.verifyCode(
+                        secretBase32 = secretBase32,
+                        candidateCode = code,
+                        epochSeconds = System.currentTimeMillis() / 1000L
+                    )
+                    if (ok) onUnlocked()
+                    else errorMsg = "Invalid or expired 6-digit code."
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = FocusColors.ShieldEmerald)
+            ) {
+                Text("Unlock", color = FocusColors.OledBlack, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = FocusColors.TextSecondary) }
+        }
+    )
+}
+
+@Composable
+fun DeviceAdminHelpDialog(
+    diagnosticNote: String,
+    onDismiss: () -> Unit,
+    onOpenDeviceAdminList: () -> Unit,
+    onOpenAppInfo: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = FocusColors.ElevatedSlate,
+        title = { Text("Enable Device Admin Lock", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (diagnosticNote.isNotBlank()) {
+                    Text(diagnosticNote, fontSize = 12.sp, color = FocusColors.StrictAmber)
+                }
+                Text(
+                    "Some phones (OPPO/Realme/OnePlus ColorOS, Xiaomi HyperOS, Vivo) block direct pop-ups for Device Admin or sideloaded apps. Use either path below:",
+                    fontSize = 12.sp,
+                    color = FocusColors.TextSecondary
+                )
+                Text(
+                    "1. Open 'Device admin apps' below → tap FocusScalpel → Activate.\n2. If greyed out (Android 13+), open App Info → ⋮ → 'Allow restricted settings', then retry.\n3. ADB option (PC): adb shell dpm set-active-admin com.focusscalpel.app/.admin.FocusDeviceAdminReceiver",
+                    style = TabularMonoStyle.copy(fontSize = 11.sp, color = FocusColors.TextPrimary, lineHeight = 16.sp)
+                )
+                Button(
+                    onClick = onOpenDeviceAdminList,
+                    colors = ButtonDefaults.buttonColors(containerColor = FocusColors.SurgicalCyan),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Open Device Admin List", color = FocusColors.OledBlack, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onOpenAppInfo,
+                    border = BorderStroke(1.dp, FocusColors.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Open App Info (Restricted Settings)", color = FocusColors.TextPrimary, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close", color = FocusColors.TextSecondary) }
+        }
+    )
+}

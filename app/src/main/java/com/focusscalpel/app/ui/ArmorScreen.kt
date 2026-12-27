@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -25,11 +24,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.focusscalpel.app.core.BoredomChallengeType
+import com.focusscalpel.app.core.FocusScheduleConfig
 import com.focusscalpel.app.core.TamperGuardConfig
 import com.focusscalpel.app.core.UnlockPolicyConfig
 import com.focusscalpel.app.core.UnlockPolicyEngine
@@ -43,13 +42,17 @@ fun ArmorScreen(
     maintenanceActive: Boolean,
     tamperConfig: TamperGuardConfig,
     policy: UnlockPolicyConfig,
+    schedule: FocusScheduleConfig,
     persistentNotifEnabled: Boolean,
     onTamperConfigChange: (TamperGuardConfig) -> Unit,
     onPolicyChange: (UnlockPolicyConfig) -> Unit,
+    onScheduleChange: (FocusScheduleConfig) -> Unit,
     onPersistentNotifChange: (Boolean) -> Unit,
     onOpenArmWizard: () -> Unit,
     onDisarmStrictMode: () -> Unit,
     onOpenBoredomGate: () -> Unit,
+    onOpenTotpSetup: () -> Unit,
+    onOpenTotpUnlock: () -> Unit,
     onOpenRecoveryKeyUnlock: () -> Unit
 ) {
     val lockedOut = strictArmed && !maintenanceActive
@@ -60,7 +63,6 @@ fun ArmorScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        // Strict Mode Control Card
         InstrumentCard(
             borderColor = when {
                 maintenanceActive -> FocusColors.SurgicalCyan
@@ -112,9 +114,9 @@ fun ArmorScreen(
             Spacer(Modifier.height(6.dp))
             Text(
                 text = if (strictArmed) {
-                    "Guards FocusScalpel App Info, Uninstall, Accessibility, Device Admin & Date/Time while keeping Wi-Fi, Bluetooth & Display open."
+                    "Guards App Info, Uninstall, Accessibility, Device Admin deactivation (activation stays allowed), & Date/Time."
                 } else {
-                    "Before arming, the guided wizard requires at least one Safe Unlock path and confirmation of your offline Master Recovery Key."
+                    "Asymmetric protection: tightening rules is instant; loosening requires Safe Maintenance Mode."
                 },
                 fontSize = 12.sp,
                 color = FocusColors.TextSecondary
@@ -141,7 +143,15 @@ fun ArmorScreen(
                 }
                 else -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        if (policy.boredomGateEnabled) {
+                        if (policy.totpEnabled && policy.totpSecretBase32.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = onOpenTotpUnlock,
+                                border = BorderStroke(1.dp, FocusColors.ShieldEmerald),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("TOTP Unlock", color = FocusColors.ShieldEmerald, fontSize = 12.sp)
+                            }
+                        } else if (policy.boredomGateEnabled) {
                             OutlinedButton(
                                 onClick = onOpenBoredomGate,
                                 border = BorderStroke(1.dp, FocusColors.StrictAmber),
@@ -162,112 +172,82 @@ fun ArmorScreen(
             }
         }
 
-        SectionHeader("Layer 2 — Surgical Settings & Installer Guard", FocusColors.TamperRed)
+        SectionHeader("Evening Wind-Down Schedule", FocusColors.StrictAmber)
         InstrumentCard {
             ToggleRow(
-                title = "Self-App Info Guard",
-                subtitle = "Blocks Force Stop, Clear Storage, Uninstall & Battery Restriction for FocusScalpel only.",
-                checked = tamperConfig.guardAppInfo,
-                enabled = !lockedOut || !tamperConfig.guardAppInfo,
-                accentColor = FocusColors.TamperRed,
-                onCheckedChange = { onTamperConfigChange(tamperConfig.copy(guardAppInfo = it)) }
-            )
-            ToggleRow(
-                title = "Uninstall Dialog Guard",
-                subtitle = "Intercepts AOSP, Google, Samsung, MIUI & ColorOS package installer dialogs naming FocusScalpel.",
-                checked = tamperConfig.guardUninstallDialog,
-                enabled = !lockedOut || !tamperConfig.guardUninstallDialog,
-                accentColor = FocusColors.TamperRed,
-                onCheckedChange = { onTamperConfigChange(tamperConfig.copy(guardUninstallDialog = it)) }
-            )
-            ToggleRow(
-                title = "Accessibility Tamper Guard",
-                subtitle = "Blocks disabling FocusScalpel's accessibility service while locked.",
-                checked = tamperConfig.guardAccessibility,
-                enabled = !lockedOut || !tamperConfig.guardAccessibility,
-                accentColor = FocusColors.TamperRed,
-                onCheckedChange = { onTamperConfigChange(tamperConfig.copy(guardAccessibility = it)) }
-            )
-            ToggleRow(
-                title = "Device Admin Guard",
-                subtitle = "Blocks deactivating FocusScalpel Device Admin while locked.",
-                checked = tamperConfig.guardDeviceAdmin,
-                enabled = !lockedOut || !tamperConfig.guardDeviceAdmin,
-                accentColor = FocusColors.TamperRed,
-                onCheckedChange = { onTamperConfigChange(tamperConfig.copy(guardDeviceAdmin = it)) }
-            )
-            ToggleRow(
-                title = "Date & Time Clock Guard",
-                subtitle = "Blocks Date & Time settings to prevent advancing the clock to skip cooldowns.",
-                checked = tamperConfig.guardDateTime,
-                enabled = !lockedOut || !tamperConfig.guardDateTime,
-                accentColor = FocusColors.TamperRed,
-                onCheckedChange = { onTamperConfigChange(tamperConfig.copy(guardDateTime = it)) }
-            )
-            ToggleRow(
-                title = "Split-Screen / Pop-Up Window Defense",
-                subtitle = "Inspects ALL visible interactive windows via getWindows().",
-                checked = tamperConfig.inspectAllWindows,
-                enabled = !lockedOut || !tamperConfig.inspectAllWindows,
-                accentColor = FocusColors.TamperRed,
-                onCheckedChange = { onTamperConfigChange(tamperConfig.copy(inspectAllWindows = it)) }
-            )
-            ToggleRow(
-                title = "Hardcore: Developer Options Guard",
-                subtitle = "Optional. Blocks Developer Options while Strict Mode is armed.",
-                checked = tamperConfig.guardDeveloperOptions,
-                enabled = !lockedOut || !tamperConfig.guardDeveloperOptions,
+                title = "Bedtime Wind-Down Shield",
+                subtitle = "Automatically enters Evening Wind-Down during your bedtime window.",
+                checked = schedule.windDownEnabled,
+                enabled = !lockedOut || !schedule.windDownEnabled,
                 accentColor = FocusColors.StrictAmber,
-                onCheckedChange = { onTamperConfigChange(tamperConfig.copy(guardDeveloperOptions = it)) }
+                onCheckedChange = { onScheduleChange(schedule.copy(windDownEnabled = it)) }
             )
-            ToggleRow(
-                title = "Hardcore: App Cloner / Dual Apps Guard",
-                subtitle = "Optional. Blocks Dual Apps, Parallel Apps & App Cloner menus.",
-                checked = tamperConfig.guardAppCloner,
-                enabled = !lockedOut || !tamperConfig.guardAppCloner,
-                accentColor = FocusColors.StrictAmber,
-                onCheckedChange = { onTamperConfigChange(tamperConfig.copy(guardAppCloner = it)) }
-            )
+            if (schedule.windDownEnabled) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "22:00–06:00" to (1320 to 360),
+                        "22:30–06:30" to (1350 to 390),
+                        "23:00–07:00" to (1380 to 420),
+                        "23:30–07:30" to (1410 to 450)
+                    ).forEach { (label, range) ->
+                        FilterChip(
+                            selected = schedule.windDownStartMin == range.first,
+                            enabled = !lockedOut,
+                            onClick = {
+                                onScheduleChange(
+                                    schedule.copy(windDownStartMin = range.first, windDownEndMin = range.second)
+                                )
+                            },
+                            label = { Text(label, style = TabularMonoStyle.copy(fontSize = 11.sp)) }
+                        )
+                    }
+                }
+                ToggleRow(
+                    title = "Dim / Wind-Down Veil Cue",
+                    subtitle = "Touch-through gentle dark tint overlay reminding you it's bedtime.",
+                    checked = schedule.windDownDimCue,
+                    enabled = !lockedOut || !schedule.windDownDimCue,
+                    accentColor = FocusColors.StrictAmber,
+                    onCheckedChange = { onScheduleChange(schedule.copy(windDownDimCue = it)) }
+                )
+            }
+        }
+
+        SectionHeader("Layer 2 — Surgical Settings & Installer Guard", FocusColors.TamperRed)
+        InstrumentCard {
+            ToggleRow("Self-App Info Guard", "Blocks Force Stop, Clear Storage, Uninstall & Battery limits for FocusScalpel.", tamperConfig.guardAppInfo, !lockedOut || !tamperConfig.guardAppInfo, FocusColors.TamperRed) { onTamperConfigChange(tamperConfig.copy(guardAppInfo = it)) }
+            ToggleRow("Uninstall Dialog Guard", "Intercepts AOSP, Google, Samsung, MIUI & ColorOS package installer dialogs.", tamperConfig.guardUninstallDialog, !lockedOut || !tamperConfig.guardUninstallDialog, FocusColors.TamperRed) { onTamperConfigChange(tamperConfig.copy(guardUninstallDialog = it)) }
+            ToggleRow("Accessibility Tamper Guard", "Blocks turning off FocusScalpel Accessibility while locked.", tamperConfig.guardAccessibility, !lockedOut || !tamperConfig.guardAccessibility, FocusColors.TamperRed) { onTamperConfigChange(tamperConfig.copy(guardAccessibility = it)) }
+            ToggleRow("Device Admin Deactivation Guard", "Blocks revoking Device Admin once active (never blocks initial activation!).", tamperConfig.guardDeviceAdmin, !lockedOut || !tamperConfig.guardDeviceAdmin, FocusColors.TamperRed) { onTamperConfigChange(tamperConfig.copy(guardDeviceAdmin = it)) }
+            ToggleRow("Date & Time Clock Guard", "Blocks Date & Time settings to defeat cooldown skipping.", tamperConfig.guardDateTime, !lockedOut || !tamperConfig.guardDateTime, FocusColors.TamperRed) { onTamperConfigChange(tamperConfig.copy(guardDateTime = it)) }
+            ToggleRow("Split-Screen / Freeform Defense", "Inspects ALL visible interactive windows via getWindows().", tamperConfig.inspectAllWindows, !lockedOut || !tamperConfig.inspectAllWindows, FocusColors.TamperRed) { onTamperConfigChange(tamperConfig.copy(inspectAllWindows = it)) }
+            ToggleRow("Hardcore: Developer Options Guard", "Blocks Developer Options while armed.", tamperConfig.guardDeveloperOptions, !lockedOut || !tamperConfig.guardDeveloperOptions, FocusColors.StrictAmber) { onTamperConfigChange(tamperConfig.copy(guardDeveloperOptions = it)) }
+            ToggleRow("Hardcore: App Cloner / Dual Apps Guard", "Blocks Dual Apps, Parallel Apps & App Cloner menus.", tamperConfig.guardAppCloner, !lockedOut || !tamperConfig.guardAppCloner, FocusColors.StrictAmber) { onTamperConfigChange(tamperConfig.copy(guardAppCloner = it)) }
         }
 
         SectionHeader("Layer 4 — Survival & Watchdog", FocusColors.ShieldEmerald)
         InstrumentCard {
-            ToggleRow(
-                title = "Persistent Silent Status Notification",
-                subtitle = "Helps stop MIUI / HyperOS / ColorOS / OneUI RAM killers from terminating the service.",
-                checked = persistentNotifEnabled,
-                onCheckedChange = onPersistentNotifChange
-            )
+            ToggleRow("Persistent Silent Status Notification", "Reduces kills by MIUI / HyperOS / ColorOS / OneUI RAM managers.", persistentNotifEnabled, true, FocusColors.ShieldEmerald, onPersistentNotifChange)
         }
 
         SectionHeader("Safe Unlock Conditions (Vice-Versa Exits)", FocusColors.SurgicalCyan)
         InstrumentCard {
-            ToggleRow(
-                title = "1. Time-Locked Cooldown",
-                subtitle = "Non-bypassable cooling-off countdown backed by monotonic elapsedRealtime().",
-                checked = policy.cooldownEnabled,
-                enabled = !lockedOut,
-                accentColor = FocusColors.SurgicalCyan,
-                onCheckedChange = { onPolicyChange(policy.copy(cooldownEnabled = it)) }
-            )
+            ToggleRow("1. Time-Locked Cooldown", "Non-bypassable countdown backed by monotonic elapsedRealtime().", policy.cooldownEnabled, !lockedOut, FocusColors.SurgicalCyan) { onPolicyChange(policy.copy(cooldownEnabled = it)) }
             if (policy.cooldownEnabled) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     UnlockPolicyEngine.ALLOWED_COOLDOWN_MINUTES.forEach { mins ->
-                        val label = when (mins) {
-                            15 -> "15m"
-                            60 -> "1h"
-                            360 -> "6h"
-                            720 -> "12h"
-                            else -> "24h"
-                        }
+                        val label = when (mins) { 15 -> "15m"; 60 -> "1h"; 360 -> "6h"; 720 -> "12h"; else -> "24h" }
+                        // Asymmetric rule editing: lengthening cooldown is always allowed; shortening requires Maintenance Mode!
+                        val canSelect = !lockedOut || mins >= policy.cooldownDurationMinutes
                         FilterChip(
                             selected = policy.cooldownDurationMinutes == mins,
-                            enabled = !lockedOut,
+                            enabled = canSelect,
                             onClick = { onPolicyChange(policy.copy(cooldownDurationMinutes = mins)) },
                             label = { Text(label, style = TabularMonoStyle.copy(fontSize = 12.sp)) },
                             colors = FilterChipDefaults.filterChipColors(
@@ -280,86 +260,32 @@ fun ArmorScreen(
             }
 
             Spacer(Modifier.height(6.dp))
-            ToggleRow(
-                title = "2. Weekly Maintenance Window",
-                subtitle = "Currently: ${policy.weeklyWindow.formatSummary()} (locked against edits while armed).",
-                checked = policy.weeklyWindow.enabled,
-                enabled = !lockedOut,
-                accentColor = FocusColors.SurgicalCyan,
-                onCheckedChange = {
-                    onPolicyChange(policy.copy(weeklyWindow = policy.weeklyWindow.copy(enabled = it)))
-                }
-            )
+            ToggleRow("2. Weekly Maintenance Window", "Currently: ${policy.weeklyWindow.formatSummary()}.", policy.weeklyWindow.enabled, !lockedOut, FocusColors.SurgicalCyan) {
+                onPolicyChange(policy.copy(weeklyWindow = policy.weeklyWindow.copy(enabled = it)))
+            }
             if (policy.weeklyWindow.enabled && !lockedOut) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     DayOfWeek.entries.forEach { dow ->
                         FilterChip(
                             selected = policy.weeklyWindow.dayOfWeek == dow.value,
-                            onClick = {
-                                onPolicyChange(policy.copy(weeklyWindow = policy.weeklyWindow.copy(dayOfWeek = dow.value)))
-                            },
+                            onClick = { onPolicyChange(policy.copy(weeklyWindow = policy.weeklyWindow.copy(dayOfWeek = dow.value))) },
                             label = { Text(dow.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), fontSize = 11.sp) }
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(
-                        "08:00–08:30" to (480 to 510),
-                        "10:00–10:30" to (600 to 630),
-                        "18:00–18:30" to (1080 to 1110),
-                        "21:00–21:30" to (1260 to 1290)
-                    ).forEach { (label, range) ->
-                        FilterChip(
-                            selected = policy.weeklyWindow.startMinuteOfDay == range.first,
-                            onClick = {
-                                onPolicyChange(
-                                    policy.copy(
-                                        weeklyWindow = policy.weeklyWindow.copy(
-                                            startMinuteOfDay = range.first,
-                                            endMinuteOfDay = range.second
-                                        )
-                                    )
-                                )
-                            },
-                            label = { Text(label, style = TabularMonoStyle.copy(fontSize = 11.sp)) }
                         )
                     }
                 }
             }
 
             Spacer(Modifier.height(6.dp))
-            ToggleRow(
-                title = "3. Cognitive Friction Boredom Gate",
-                subtitle = "Instant unlock only after completing a zero-dopamine manual challenge.",
-                checked = policy.boredomGateEnabled,
-                enabled = !lockedOut,
-                accentColor = FocusColors.StrictAmber,
-                onCheckedChange = { onPolicyChange(policy.copy(boredomGateEnabled = it)) }
-            )
+            ToggleRow("3. Cognitive Friction Boredom Gate", "Instant unlock only after a zero-dopamine manual challenge.", policy.boredomGateEnabled, !lockedOut, FocusColors.StrictAmber) {
+                onPolicyChange(policy.copy(boredomGateEnabled = it))
+            }
             if (policy.boredomGateEnabled) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = policy.boredomChallengeType == BoredomChallengeType.HASH_TRANSCRIPTION,
-                        enabled = !lockedOut,
-                        onClick = { onPolicyChange(policy.copy(boredomChallengeType = BoredomChallengeType.HASH_TRANSCRIPTION)) },
-                        label = { Text("64-Char Hash", fontSize = 11.sp) }
-                    )
-                    FilterChip(
-                        selected = policy.boredomChallengeType == BoredomChallengeType.CONTINUOUS_HOLD,
-                        enabled = !lockedOut,
-                        onClick = { onPolicyChange(policy.copy(boredomChallengeType = BoredomChallengeType.CONTINUOUS_HOLD)) },
-                        label = { Text("90s Hold", fontSize = 11.sp) }
-                    )
+                    FilterChip(selected = policy.boredomChallengeType == BoredomChallengeType.HASH_TRANSCRIPTION, enabled = !lockedOut, onClick = { onPolicyChange(policy.copy(boredomChallengeType = BoredomChallengeType.HASH_TRANSCRIPTION)) }, label = { Text("64-Char Hash", fontSize = 11.sp) })
+                    FilterChip(selected = policy.boredomChallengeType == BoredomChallengeType.CONTINUOUS_HOLD, enabled = !lockedOut, onClick = { onPolicyChange(policy.copy(boredomChallengeType = BoredomChallengeType.CONTINUOUS_HOLD)) }, label = { Text("90s Hold", fontSize = 11.sp) })
                 }
             }
 
@@ -370,18 +296,34 @@ fun ArmorScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    Text("4. Offline TOTP Accountability Code", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = FocusColors.TextPrimary)
                     Text(
-                        "4. Offline Master Recovery Key",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = FocusColors.TextPrimary
+                        if (policy.totpEnabled && policy.totpSecretBase32.isNotBlank()) "RFC 6238 6-digit code active (100% offline)."
+                        else "Share secret with a friend's authenticator app offline.",
+                        fontSize = 11.sp,
+                        color = FocusColors.TextSecondary
                     )
+                }
+                OutlinedButton(
+                    onClick = onOpenTotpSetup,
+                    enabled = !lockedOut,
+                    border = BorderStroke(1.dp, FocusColors.ShieldEmerald)
+                ) {
+                    Text(if (policy.totpEnabled) "Reset" else "Setup", color = FocusColors.ShieldEmerald, fontSize = 11.sp)
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("5. Offline Master Recovery Key", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = FocusColors.TextPrimary)
                     Text(
-                        if (policy.recoveryKeyHashHex.isNotBlank() && policy.recoveryKeyConfirmed) {
-                            "Configured (salted SHA-256 hash stored locally; plaintext discarded)."
-                        } else {
-                            "Generated inside the Strict Mode Arming Wizard."
-                        },
+                        if (policy.recoveryKeyHashHex.isNotBlank() && policy.recoveryKeyConfirmed) "Salted SHA-256 hash stored locally."
+                        else "Generated inside the Strict Mode Arming Wizard.",
                         fontSize = 11.sp,
                         color = FocusColors.TextSecondary
                     )

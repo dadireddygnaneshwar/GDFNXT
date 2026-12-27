@@ -25,6 +25,9 @@ data class UiNodeSnapshot(
 ) {
     val width: Int get() = (boundsRight - boundsLeft).coerceAtLeast(0)
     val height: Int get() = (boundsBottom - boundsTop).coerceAtLeast(0)
+    val centerX: Int get() = (boundsLeft + boundsRight) / 2
+    val centerY: Int get() = (boundsTop + boundsBottom) / 2
+    val hasBounds: Boolean get() = width > 0 || height > 0
 
     /** Lowercased simple resource id after ":id/", or full string if no separator. */
     val shortIdLower: String
@@ -35,21 +38,25 @@ data class UiNodeSnapshot(
             return (if (idx >= 0) raw.substring(idx + 4) else raw).lowercase()
         }
 
+    /**
+     * Breadth-first traversal so shallow window chrome (top action bar and bottom
+     * navigation bar) is always captured before deep video/comment subtrees consume maxNodes.
+     */
     fun flatten(
         maxDepth: Int = DEFAULT_MAX_DEPTH,
         maxNodes: Int = DEFAULT_MAX_NODES,
         includeInvisible: Boolean = false
     ): List<UiNodeSnapshot> {
-        val result = ArrayList<UiNodeSnapshot>(64)
-        val stack = ArrayDeque<Pair<UiNodeSnapshot, Int>>()
-        stack.addLast(this to 0)
-        while (stack.isNotEmpty() && result.size < maxNodes) {
-            val (node, depth) = stack.removeLast()
+        val result = ArrayList<UiNodeSnapshot>(96)
+        val queue = ArrayDeque<Pair<UiNodeSnapshot, Int>>()
+        queue.addLast(this to 0)
+        while (queue.isNotEmpty() && result.size < maxNodes) {
+            val (node, depth) = queue.removeFirst()
             if (!includeInvisible && !node.isVisibleToUser) continue
             result.add(node)
             if (depth < maxDepth && node.children.isNotEmpty()) {
-                for (i in node.children.lastIndex downTo 0) {
-                    stack.addLast(node.children[i] to (depth + 1))
+                for (child in node.children) {
+                    queue.addLast(child to (depth + 1))
                 }
             }
         }
@@ -58,7 +65,7 @@ data class UiNodeSnapshot(
 
     companion object {
         const val DEFAULT_MAX_DEPTH = 22
-        const val DEFAULT_MAX_NODES = 650
+        const val DEFAULT_MAX_NODES = 750
     }
 }
 
@@ -76,7 +83,9 @@ data class BlockDecision(
     val platform: String,
     val reason: String,
     val escapeStrategy: EscapeStrategy,
-    val preferredNavTargets: List<String> = emptyList()
+    val preferredNavTargets: List<String> = emptyList(),
+    val confidenceScore: Int = 100,
+    val matchedSignals: List<String> = emptyList()
 )
 
 data class CustomBlockRule(
@@ -98,6 +107,9 @@ data class RuleConfig(
     val blockInstagramExplore: Boolean = true,
     val blockInstagramStories: Boolean = false,
     val blockBrowserShortsUrls: Boolean = true,
+    val blockEmbeddedWebViews: Boolean = true,
+    val extraBrowserPackages: Set<String> = emptySet(),
+    val blockNewBrowsersWhileLocked: Boolean = true,
     val blockFacebookReels: Boolean = true,
     val blockSnapchatSpotlight: Boolean = true,
     val intentCheckEnabled: Boolean = false,
@@ -105,6 +117,9 @@ data class RuleConfig(
         "com.google.android.youtube",
         "com.instagram.android"
     ),
+    val velocityGuardEnabled: Boolean = false,
+    val singleReelLimitEnabled: Boolean = false,
+    val frictionGradientEnabled: Boolean = true,
     val customRules: List<CustomBlockRule> = emptyList()
 )
 

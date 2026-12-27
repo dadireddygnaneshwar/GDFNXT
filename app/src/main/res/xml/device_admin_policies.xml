@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<device-admin>
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Zero invasive enterprise policies: no wipe-data, no lock-password reset. -->
     <uses-policies />
 </device-admin>

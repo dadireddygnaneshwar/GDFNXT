@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.focusscalpel.app.core.CustomBlockRule
 import com.focusscalpel.app.core.RuleConfig
+import com.focusscalpel.app.core.RulePackCodec
 import com.focusscalpel.app.data.InspectedNodeSnapshot
 
 @Composable
@@ -46,7 +47,10 @@ fun ScalpelRulesScreen(
     lastNode: InspectedNodeSnapshot?,
     onConfigChange: (RuleConfig) -> Unit,
     onInspectorToggle: (Boolean) -> Unit,
-    onOpenAddCustomRule: (prefill: InspectedNodeSnapshot?) -> Unit
+    onOpenAddCustomRule: (prefill: InspectedNodeSnapshot?) -> Unit,
+    onExportRulePack: () -> Unit,
+    onImportRulePack: () -> Unit,
+    onQuickLearnMessage: (String) -> Unit
 ) {
     var extraPkgInput by remember { mutableStateOf("") }
 
@@ -58,14 +62,9 @@ fun ScalpelRulesScreen(
     ) {
         if (rulesLocked) {
             InstrumentCard(borderColor = FocusColors.StrictAmber.copy(alpha = 0.65f)) {
+                Text("Asymmetric Rule Protection Active", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = FocusColors.StrictAmber)
                 Text(
-                    "Rules Protected by Strict Mode",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = FocusColors.StrictAmber
-                )
-                Text(
-                    "Enter Safe Maintenance Mode to disable active rules. You can still tighten protection or add custom rules anytime.",
+                    "Tightening rules (turning ON) is instant. Loosening rules (turning OFF) requires Safe Maintenance Mode.",
                     fontSize = 11.sp,
                     color = FocusColors.TextSecondary
                 )
@@ -77,7 +76,7 @@ fun ScalpelRulesScreen(
         InstrumentCard {
             ToggleRow(
                 title = "Block YouTube Shorts",
-                subtitle = "Blocks Shorts player & Shorts tab while preserving Search, long-form lectures, Subscriptions & Playlists.",
+                subtitle = "Weighted multi-signal scorer + multi-language labels. Search, Watch, Subscriptions & Playlists stay open.",
                 checked = config.blockYouTubeShorts,
                 enabled = !rulesLocked || !config.blockYouTubeShorts,
                 onCheckedChange = { onConfigChange(config.copy(blockYouTubeShorts = it)) }
@@ -90,11 +89,7 @@ fun ScalpelRulesScreen(
                 onCheckedChange = { onConfigChange(config.copy(blockYouTubeShortsShelf = it)) }
             )
             Spacer(Modifier.height(6.dp))
-            Text(
-                "Extra / Patched YouTube Packages (e.g., ReVanced)",
-                fontSize = 12.sp,
-                color = FocusColors.TextSecondary
-            )
+            Text("Extra / Patched YouTube Packages (e.g., ReVanced)", fontSize = 12.sp, color = FocusColors.TextSecondary)
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
@@ -122,18 +117,14 @@ fun ScalpelRulesScreen(
                 Spacer(Modifier.height(6.dp))
                 config.extraYouTubePackages.forEach { pkg ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(pkg, style = TabularMonoStyle.copy(fontSize = 11.sp, color = FocusColors.TextPrimary))
                         if (!rulesLocked) {
                             IconButton(
-                                onClick = {
-                                    onConfigChange(config.copy(extraYouTubePackages = config.extraYouTubePackages - pkg))
-                                },
+                                onClick = { onConfigChange(config.copy(extraYouTubePackages = config.extraYouTubePackages - pkg)) },
                                 modifier = Modifier.size(28.dp)
                             ) {
                                 Icon(ScalpelIcons.Trash, "Remove", tint = FocusColors.TamperRed, modifier = Modifier.size(16.dp))
@@ -148,14 +139,14 @@ fun ScalpelRulesScreen(
         InstrumentCard {
             ToggleRow(
                 title = "Block Reels Tab & Viewer",
-                subtitle = "Direct Messages, chat replies, and Profile pages stay 100% usable.",
+                subtitle = "Geometry-verified bottom-nav escape never taps creator avatars. DMs & Profiles stay usable.",
                 checked = config.blockInstagramReels,
                 enabled = !rulesLocked || !config.blockInstagramReels,
                 onCheckedChange = { onConfigChange(config.copy(blockInstagramReels = it)) }
             )
             ToggleRow(
                 title = "Block Explore Grid (Keep Search)",
-                subtitle = "Redirects Explore discovery feed unless you are actively typing in the Search box.",
+                subtitle = "Automatically pauses while typing or when keyboard is open.",
                 checked = config.blockInstagramExplore,
                 enabled = !rulesLocked || !config.blockInstagramExplore,
                 onCheckedChange = { onConfigChange(config.copy(blockInstagramExplore = it)) }
@@ -170,14 +161,28 @@ fun ScalpelRulesScreen(
             )
         }
 
-        SectionHeader("Browsers & Other Apps", FocusColors.ShieldEmerald)
+        SectionHeader("Browsers, WebViews & Other Apps", FocusColors.ShieldEmerald)
         InstrumentCard {
             ToggleRow(
                 title = "Browser Shorts & Reels URLs",
-                subtitle = "Chrome, Brave, Firefox, Edge, Samsung, Kiwi. Normal youtube.com/watch?v= stays allowed.",
+                subtitle = "Chrome, Brave, Firefox, Edge, Samsung, Kiwi, Opera, DuckDuckGo. Normal watch?v= allowed.",
                 checked = config.blockBrowserShortsUrls,
                 enabled = !rulesLocked || !config.blockBrowserShortsUrls,
                 onCheckedChange = { onConfigChange(config.copy(blockBrowserShortsUrls = it)) }
+            )
+            ToggleRow(
+                title = "Embedded WebViews & Redirects",
+                subtitle = "Blocks Shorts/Reels opened inside Reddit, Telegram, Discord, Gmail & WhatsApp.",
+                checked = config.blockEmbeddedWebViews,
+                enabled = !rulesLocked || !config.blockEmbeddedWebViews,
+                onCheckedChange = { onConfigChange(config.copy(blockEmbeddedWebViews = it)) }
+            )
+            ToggleRow(
+                title = "Auto-Guard Newly Installed Browsers",
+                subtitle = "Detects new browsers via ACTION_PACKAGE_ADDED and adds them offline automatically.",
+                checked = config.blockNewBrowsersWhileLocked,
+                enabled = !rulesLocked || !config.blockNewBrowsersWhileLocked,
+                onCheckedChange = { onConfigChange(config.copy(blockNewBrowsersWhileLocked = it)) }
             )
             ToggleRow(
                 title = "Facebook Reels",
@@ -193,13 +198,44 @@ fun ScalpelRulesScreen(
                 enabled = !rulesLocked || !config.blockSnapchatSpotlight,
                 onCheckedChange = { onConfigChange(config.copy(blockSnapchatSpotlight = it)) }
             )
+            if (config.extraBrowserPackages.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text("Auto-Guarded Extra Browsers:", fontSize = 11.sp, color = FocusColors.SurgicalCyan)
+                config.extraBrowserPackages.forEach { pkg ->
+                    Text("• $pkg", style = TabularMonoStyle.copy(fontSize = 10.sp, color = FocusColors.TextSecondary))
+                }
+            }
         }
 
-        SectionHeader("Mindful Pre-Entry Pause", FocusColors.SurgicalCyan)
+        SectionHeader("Behavioral Intelligence & Anti-Swipe", FocusColors.SurgicalCyan)
         InstrumentCard {
             ToggleRow(
+                title = "1-Reel Limit (From DMs / WhatsApp)",
+                subtitle = "Lets you watch 1 Reel sent by a friend, then blocks the moment you swipe to Reel #2.",
+                checked = config.singleReelLimitEnabled,
+                enabled = !rulesLocked || !config.singleReelLimitEnabled,
+                accentColor = FocusColors.SurgicalCyan,
+                onCheckedChange = { onConfigChange(config.copy(singleReelLimitEnabled = it)) }
+            )
+            ToggleRow(
+                title = "Scroll-Velocity Doomscroll Guard",
+                subtitle = "Flags 5+ rapid vertical snaps in 15s inside Reddit, X, Pinterest, LinkedIn & Google Feed.",
+                checked = config.velocityGuardEnabled,
+                enabled = !rulesLocked || !config.velocityGuardEnabled,
+                accentColor = FocusColors.StrictAmber,
+                onCheckedChange = { onConfigChange(config.copy(velocityGuardEnabled = it)) }
+            )
+            ToggleRow(
+                title = "Adaptive Friction Gradient",
+                subtitle = "Attempt 1: silent redirect • 2–3: 5s pause • 4+: 15s pause + 30m lockout offer.",
+                checked = config.frictionGradientEnabled,
+                enabled = !rulesLocked || !config.frictionGradientEnabled,
+                accentColor = FocusColors.SurgicalCyan,
+                onCheckedChange = { onConfigChange(config.copy(frictionGradientEnabled = it)) }
+            )
+            ToggleRow(
                 title = "5-Second Intent Check",
-                subtitle = "Shows \"What are you opening this app to find?\" with a 15-minute grace session after confirming.",
+                subtitle = "Mindful prompt with 15-min grace session on opening selected apps.",
                 checked = config.intentCheckEnabled,
                 enabled = !rulesLocked || !config.intentCheckEnabled,
                 accentColor = FocusColors.SurgicalCyan,
@@ -207,11 +243,11 @@ fun ScalpelRulesScreen(
             )
         }
 
-        SectionHeader("Live Node Inspector & Custom Rules", FocusColors.SurgicalCyan)
+        SectionHeader("Node Inspector, Learn Screen & Rule Packs", FocusColors.SurgicalCyan)
         InstrumentCard(borderColor = if (inspectorEnabled) FocusColors.SurgicalCyan else FocusColors.Border) {
             ToggleRow(
                 title = "Floating Node Inspector Pill",
-                subtitle = "Shows current package, resource ID & text when tapping views in any app. Off when done.",
+                subtitle = "Captures live package, resource ID & label on tap. Turn off when done.",
                 checked = inspectorEnabled,
                 accentColor = FocusColors.SurgicalCyan,
                 onCheckedChange = onInspectorToggle
@@ -225,22 +261,40 @@ fun ScalpelRulesScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
-                        Text(
-                            "Last Captured Node",
-                            fontSize = 10.sp,
-                            color = FocusColors.SurgicalCyan,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text("Last Captured Node", fontSize = 10.sp, color = FocusColors.SurgicalCyan, fontWeight = FontWeight.Bold)
                         Text(
                             "pkg: ${lastNode.packageName}\nid: ${lastNode.viewId.ifBlank { "(none)" }}\ntxt: ${lastNode.contentDescription.ifBlank { lastNode.text }.ifBlank { "(none)" }}",
                             style = TabularMonoStyle.copy(fontSize = 11.sp, color = FocusColors.TextPrimary)
                         )
-                        Spacer(Modifier.height(6.dp))
-                        OutlinedButton(
-                            onClick = { onOpenAddCustomRule(lastNode) },
-                            border = BorderStroke(1.dp, FocusColors.SurgicalCyan)
-                        ) {
-                            Text("Create Rule from Node", color = FocusColors.SurgicalCyan, fontSize = 11.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    val learned = RulePackCodec.learnRuleFromNode(
+                                        packageName = lastNode.packageName,
+                                        viewId = lastNode.viewId,
+                                        textOrDesc = lastNode.contentDescription.ifBlank { lastNode.text },
+                                        isSelected = lastNode.isSelected
+                                    )
+                                    if (learned != null) {
+                                        onConfigChange(config.copy(customRules = config.customRules + learned))
+                                        onQuickLearnMessage("Learned rule: ${learned.label}")
+                                    } else {
+                                        onQuickLearnMessage("Captured node was too generic — tap a more specific view.")
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = FocusColors.ShieldEmerald),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Learn Screen", color = FocusColors.OledBlack, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = { onOpenAddCustomRule(lastNode) },
+                                border = BorderStroke(1.dp, FocusColors.SurgicalCyan),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Customize", color = FocusColors.SurgicalCyan, fontSize = 11.sp)
+                            }
                         }
                     }
                 }
@@ -255,6 +309,23 @@ fun ScalpelRulesScreen(
                 Spacer(Modifier.width(6.dp))
                 Text("Add Custom Block Rule", color = FocusColors.OledBlack, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onImportRulePack,
+                    border = BorderStroke(1.dp, FocusColors.Border),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Import .json", color = FocusColors.TextPrimary, fontSize = 11.sp)
+                }
+                OutlinedButton(
+                    onClick = onExportRulePack,
+                    border = BorderStroke(1.dp, FocusColors.Border),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Export .json", color = FocusColors.TextPrimary, fontSize = 11.sp)
+                }
+            }
 
             if (config.customRules.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
@@ -263,9 +334,7 @@ fun ScalpelRulesScreen(
                         rule = rule,
                         locked = rulesLocked,
                         onToggle = { enabled ->
-                            val updated = config.customRules.map {
-                                if (it.id == rule.id) it.copy(enabled = enabled) else it
-                            }
+                            val updated = config.customRules.map { if (it.id == rule.id) it.copy(enabled = enabled) else it }
                             onConfigChange(config.copy(customRules = updated))
                         },
                         onDelete = {
@@ -290,9 +359,7 @@ private fun CustomRuleRow(
         shape = RoundedCornerShape(10.dp),
         color = FocusColors.OledBlack,
         border = BorderStroke(1.dp, FocusColors.Border),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
     ) {
         Row(
             modifier = Modifier.padding(10.dp),

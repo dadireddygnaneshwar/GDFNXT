@@ -1,5 +1,6 @@
 package com.focusscalpel.app.ui
 
+import android.os.Build
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -10,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,12 +28,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -44,9 +49,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.focusscalpel.app.core.FocusProfile
+import com.focusscalpel.app.core.FocusScheduleConfig
 import com.focusscalpel.app.core.LockClockState
 import com.focusscalpel.app.core.MonotonicLockClock
 import com.focusscalpel.app.core.UnlockPolicyConfig
+import com.focusscalpel.app.util.OemSurvivalGuide
 import com.focusscalpel.app.util.ProtectionHealth
 import com.focusscalpel.app.util.ProtectionHelpers
 
@@ -58,19 +66,32 @@ fun ShieldScreen(
     maintenanceRemainingMs: Long,
     clockState: LockClockState,
     policy: UnlockPolicyConfig,
+    schedule: FocusScheduleConfig,
+    pomodoroEndWallMs: Long,
+    earnedBreakMinutes: Int,
     todayBlocked: Int,
     weekBlocked: Int,
     tamperBlocked: Int,
+    minutesSavedTotal: Int,
+    streakDays: Int,
+    onSelectProfile: (FocusProfile) -> Unit,
+    onStartPomodoro: (Int) -> Unit,
+    onCancelPomodoro: () -> Unit,
+    onRequestDeviceAdmin: () -> Unit,
+    onOpenDeviceAdminHelp: () -> Unit,
     onRequestCooldown: () -> Unit,
     onCancelCooldown: () -> Unit,
     onOpenBoredomGate: () -> Unit,
+    onOpenTotpUnlock: () -> Unit,
     onOpenRecoveryKeyDialog: () -> Unit,
     onCloseMaintenance: () -> Unit,
     onGoToUninstallTab: () -> Unit,
     onGoToArmorTab: () -> Unit
 ) {
     val context = LocalContext.current
-    val clock = MonotonicLockClock()
+    val clock = remember { MonotonicLockClock() }
+    val oemGuide = remember { OemSurvivalGuide.forManufacturer(Build.MANUFACTURER) }
+    val pomodoroRemMs = (pomodoroEndWallMs - System.currentTimeMillis()).coerceAtLeast(0L)
 
     val statusColor: Color
     val statusHeadline: String
@@ -98,7 +119,7 @@ fun ShieldScreen(
         else -> {
             statusColor = FocusColors.ShieldEmerald
             statusHeadline = "PROTECTED"
-            statusSub = "Surgical feed blocking active (unlocks freely)"
+            statusSub = "${schedule.activeProfile.label} profile active offline"
         }
     }
 
@@ -123,8 +144,8 @@ fun ShieldScreen(
         // Live Status Ring
         Box(
             modifier = Modifier
-                .size(210.dp)
-                .padding(top = 6.dp),
+                .size(196.dp)
+                .padding(top = 4.dp),
             contentAlignment = Alignment.Center
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -132,8 +153,6 @@ fun ShieldScreen(
                 val inset = stroke / 2f + 12.dp.toPx()
                 val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
                 val topLeft = Offset(inset, inset)
-
-                // Subtle outer halo
                 drawArc(
                     color = statusColor.copy(alpha = pulseAlpha * 0.22f),
                     startAngle = 0f,
@@ -143,7 +162,6 @@ fun ShieldScreen(
                     size = Size(size.width - 12.dp.toPx(), size.height - 12.dp.toPx()),
                     style = Stroke(width = 3.dp.toPx())
                 )
-                // Track
                 drawArc(
                     color = FocusColors.Border,
                     startAngle = 0f,
@@ -153,7 +171,6 @@ fun ShieldScreen(
                     size = arcSize,
                     style = Stroke(width = stroke)
                 )
-                // Active arc
                 val sweep = when {
                     !health.accessibilityEnabled -> 110f
                     maintenanceActive -> 230f
@@ -174,19 +191,19 @@ fun ShieldScreen(
                     imageVector = if (strictArmed && !maintenanceActive) ScalpelIcons.Armor else ScalpelIcons.Shield,
                     contentDescription = null,
                     tint = statusColor,
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(28.dp)
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = statusHeadline,
                     style = TabularMonoStyle.copy(
-                        fontSize = 19.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.6.sp,
+                        letterSpacing = 1.5.sp,
                         color = statusColor
                     )
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = statusSub,
                     fontSize = 11.sp,
@@ -197,19 +214,79 @@ fun ShieldScreen(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
 
         // Counters Strip
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             MetricTile("TODAY", todayBlocked.toString(), FocusColors.ShieldEmerald, Modifier.weight(1f))
             MetricTile("7 DAYS", weekBlocked.toString(), FocusColors.SurgicalCyan, Modifier.weight(1f))
-            MetricTile("TAMPER", tamperBlocked.toString(), FocusColors.TamperRed, Modifier.weight(1f))
+            MetricTile("SAVED", "${minutesSavedTotal}m", FocusColors.StrictAmber, Modifier.weight(1f))
+            MetricTile("STREAK", "${streakDays}d", if (tamperBlocked > 0) FocusColors.TamperRed else FocusColors.ShieldEmerald, Modifier.weight(1f))
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
+
+        // Context-Aware Focus Profile Strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FocusProfile.entries.forEach { profile ->
+                FilterChip(
+                    selected = schedule.activeProfile == profile,
+                    onClick = { onSelectProfile(profile) },
+                    label = { Text(profile.label, fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = FocusColors.ShieldEmerald.copy(alpha = 0.18f),
+                        selectedLabelColor = FocusColors.ShieldEmerald
+                    )
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Pomodoro Study-First Timer Card
+        InstrumentCard(borderColor = if (pomodoroRemMs > 0L) FocusColors.SurgicalCyan else FocusColors.Border) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Pomodoro Focus Timer", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = FocusColors.TextPrimary)
+                    Text(
+                        if (pomodoroRemMs > 0L) "Deep work session running • ${clock.formatRemaining(pomodoroRemMs)}"
+                        else "Earned break credit today: ${earnedBreakMinutes}m",
+                        style = TabularMonoStyle.copy(fontSize = 11.sp, color = FocusColors.TextSecondary)
+                    )
+                }
+                if (pomodoroRemMs > 0L) {
+                    OutlinedButton(onClick = onCancelPomodoro, border = BorderStroke(1.dp, FocusColors.TamperRed)) {
+                        Text("Stop", color = FocusColors.TamperRed, fontSize = 11.sp)
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = { onStartPomodoro(15) }, border = BorderStroke(1.dp, FocusColors.Border)) {
+                            Text("15m", color = FocusColors.TextPrimary, fontSize = 11.sp)
+                        }
+                        Button(
+                            onClick = { onStartPomodoro(25) },
+                            colors = ButtonDefaults.buttonColors(containerColor = FocusColors.SurgicalCyan)
+                        ) {
+                            Text("25m", color = FocusColors.OledBlack, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
 
         // Active Maintenance / Cooldown / Unlock Card
         when {
@@ -220,21 +297,12 @@ fun ShieldScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            "Safe Maintenance Mode Open",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = FocusColors.SurgicalCyan
-                        )
+                        Text("Safe Maintenance Mode Open", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = FocusColors.SurgicalCyan)
                         StatusPill("UNLOCKED", FocusColors.SurgicalCyan)
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Settings Guard is paused. You can adjust Strict Mode rules or run Safe Uninstall cleanly.",
-                        fontSize = 12.sp,
-                        color = FocusColors.TextSecondary
-                    )
-                    Spacer(Modifier.height(12.dp))
+                    Text("Settings Guard is paused. Adjust Strict Mode rules or run Safe Uninstall cleanly.", fontSize = 12.sp, color = FocusColors.TextSecondary)
+                    Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = onGoToUninstallTab,
@@ -261,44 +329,31 @@ fun ShieldScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            "Cooling-Off Protocol",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = FocusColors.StrictAmber
-                        )
+                        Text("Cooling-Off Protocol", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = FocusColors.StrictAmber)
                         StatusPill("GUARD ARMED", FocusColors.TamperRed)
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = clock.formatRemaining(clockState.remainingDurationMs),
-                        style = TabularMonoStyle.copy(
-                            fontSize = 32.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = FocusColors.TextPrimary
-                        ),
+                        style = TabularMonoStyle.copy(fontSize = 30.sp, fontWeight = FontWeight.Bold, color = FocusColors.TextPrimary),
                         modifier = Modifier.fillMaxWidth(),
                         textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Monotonic timer • Clock-jump immune (${clockState.tamperEventsCount} tamper attempts blocked)",
+                        text = "Monotonic timer • ${clockState.tamperEventsCount} clock jumps blocked",
                         fontSize = 11.sp,
                         color = FocusColors.TextSecondary,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = onCancelCooldown,
                         colors = ButtonDefaults.buttonColors(containerColor = FocusColors.ShieldEmerald),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            "Cancel Unlock (Keep Guarding)",
-                            color = FocusColors.OledBlack,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text("Cancel Unlock (Keep Guarding)", color = FocusColors.OledBlack, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -306,13 +361,7 @@ fun ShieldScreen(
             strictArmed -> {
                 InstrumentCard(borderColor = FocusColors.Border) {
                     Text("Safe Unlock Paths", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = FocusColors.TextPrimary)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Anti-deletion armor is active. Trigger a configured Safe Unlock path to enter Maintenance Mode.",
-                        fontSize = 12.sp,
-                        color = FocusColors.TextSecondary
-                    )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         if (policy.cooldownEnabled) {
                             Button(
@@ -320,7 +369,7 @@ fun ShieldScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = FocusColors.StrictAmber),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Request Unlock", color = FocusColors.OledBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("Cooldown", color = FocusColors.OledBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                         if (policy.recoveryKeyHashHex.isNotBlank()) {
@@ -333,8 +382,18 @@ fun ShieldScreen(
                             }
                         }
                     }
+                    if (policy.totpEnabled && policy.totpSecretBase32.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = onOpenTotpUnlock,
+                            border = BorderStroke(1.dp, FocusColors.ShieldEmerald),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Enter Accountability TOTP Code", color = FocusColors.ShieldEmerald, fontSize = 12.sp)
+                        }
+                    }
                     if (policy.boredomGateEnabled) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(6.dp))
                         OutlinedButton(
                             onClick = onOpenBoredomGate,
                             border = BorderStroke(1.dp, FocusColors.Border),
@@ -354,24 +413,12 @@ fun ShieldScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Anti-Deletion Armor Standby",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = FocusColors.TextPrimary
-                            )
-                            Text(
-                                "Arm Strict Mode in Armor tab to block impulsive uninstalls.",
-                                fontSize = 12.sp,
-                                color = FocusColors.TextSecondary
-                            )
+                            Text("Anti-Deletion Armor Standby", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = FocusColors.TextPrimary)
+                            Text("Arm Strict Mode in Armor tab to lock uninstalls & settings.", fontSize = 11.sp, color = FocusColors.TextSecondary)
                         }
                         Spacer(Modifier.width(8.dp))
-                        OutlinedButton(
-                            onClick = onGoToArmorTab,
-                            border = BorderStroke(1.dp, FocusColors.ShieldEmerald)
-                        ) {
-                            Text("Configure", color = FocusColors.ShieldEmerald, fontSize = 12.sp)
+                        OutlinedButton(onClick = onGoToArmorTab, border = BorderStroke(1.dp, FocusColors.ShieldEmerald)) {
+                            Text("Armor", color = FocusColors.ShieldEmerald, fontSize = 12.sp)
                         }
                     }
                 }
@@ -384,17 +431,27 @@ fun ShieldScreen(
         InstrumentCard {
             HealthRow(
                 label = "Accessibility Guard",
-                detail = if (health.accessibilityEnabled) "Active • fast-path filtering" else "Tap to enable FocusScalpel Guard",
+                detail = if (health.accessibilityEnabled) "Active • fast-path BFS filtering" else "Tap to enable FocusScalpel Guard",
                 ok = health.accessibilityEnabled,
                 onClick = { ProtectionHelpers.openAccessibilitySettings(context) }
             )
             HealthDivider()
             HealthRow(
                 label = "Device Admin Lock",
-                detail = if (health.deviceAdminActive) "Active • zero wipe policies" else "Tap to block native uninstall",
+                detail = if (health.deviceAdminActive) "Active • zero wipe policies" else "Tap to grant (opens Settings prompt)",
                 ok = health.deviceAdminActive,
-                onClick = { ProtectionHelpers.requestDeviceAdmin(context) }
+                onClick = onRequestDeviceAdmin
             )
+            if (!health.deviceAdminActive) {
+                Text(
+                    "Trouble opening Device Admin? Tap here for manual fallback →",
+                    fontSize = 11.sp,
+                    color = FocusColors.SurgicalCyan,
+                    modifier = Modifier
+                        .clickable { onOpenDeviceAdminHelp() }
+                        .padding(start = 36.dp, bottom = 6.dp)
+                )
+            }
             HealthDivider()
             HealthRow(
                 label = "Overlay Permission",
@@ -411,7 +468,32 @@ fun ShieldScreen(
             )
         }
 
-        Spacer(Modifier.height(14.dp))
+        // OEM-Specific Survival Assistant Card
+        Spacer(Modifier.height(10.dp))
+        SectionHeader("OEM Survival Guide • ${oemGuide.riskLevel} KILL RISK", FocusColors.StrictAmber)
+        InstrumentCard(borderColor = FocusColors.Border) {
+            Text(oemGuide.brandTitle, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = FocusColors.TextPrimary)
+            Spacer(Modifier.height(6.dp))
+            oemGuide.steps.forEachIndexed { idx, step ->
+                Text(
+                    "${idx + 1}. $step",
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = FocusColors.TextSecondary,
+                    modifier = Modifier.padding(vertical = 2.dp)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { ProtectionHelpers.openAppInfoSettings(context) },
+                border = BorderStroke(1.dp, FocusColors.SurgicalCyan),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Open FocusScalpel App Info", color = FocusColors.SurgicalCyan, fontSize = 12.sp)
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = FocusColors.OledBlack,
@@ -419,12 +501,8 @@ fun ShieldScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "100% OFFLINE • ZERO INTERNET PERMISSION • ZERO TELEMETRY",
-                style = TabularMonoStyle.copy(
-                    fontSize = 10.sp,
-                    letterSpacing = 0.8.sp,
-                    color = FocusColors.ShieldEmerald
-                ),
+                text = "v1.2.0 • 100% OFFLINE • ZERO INTERNET PERMISSION",
+                style = TabularMonoStyle.copy(fontSize = 10.sp, letterSpacing = 0.8.sp, color = FocusColors.ShieldEmerald),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp)
             )
@@ -442,25 +520,12 @@ private fun MetricTile(label: String, value: String, color: Color, modifier: Mod
         border = BorderStroke(1.dp, FocusColors.Border)
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = value,
-                style = TabularMonoStyle.copy(
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = color
-                )
-            )
+            Text(value, style = TabularMonoStyle.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = color))
             Spacer(Modifier.height(2.dp))
-            Text(
-                text = label,
-                fontSize = 10.sp,
-                letterSpacing = 0.8.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = FocusColors.TextSecondary
-            )
+            Text(label, fontSize = 9.sp, letterSpacing = 0.6.sp, fontWeight = FontWeight.SemiBold, color = FocusColors.TextSecondary)
         }
     }
 }

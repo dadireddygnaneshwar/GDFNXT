@@ -6,8 +6,12 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.SystemClock
 import android.provider.Settings
+import com.focusscalpel.app.core.AnalyticsEngine
+import com.focusscalpel.app.core.AnalyticsSummary
 import com.focusscalpel.app.core.BoredomChallengeType
 import com.focusscalpel.app.core.CustomBlockRule
+import com.focusscalpel.app.core.FocusProfile
+import com.focusscalpel.app.core.FocusScheduleConfig
 import com.focusscalpel.app.core.LockClockState
 import com.focusscalpel.app.core.MonotonicLockClock
 import com.focusscalpel.app.core.RuleConfig
@@ -121,6 +125,7 @@ class FocusStore private constructor(context: Context) {
 
     fun loadRuleConfig(): RuleConfig {
         val extraYt = prefs.getStringSet(KEY_EXTRA_YT_PKGS, emptySet())?.toSet() ?: emptySet()
+        val extraBrowsers = prefs.getStringSet(KEY_EXTRA_BROWSER_PKGS, emptySet())?.toSet() ?: emptySet()
         val intentPkgs = prefs.getStringSet(
             KEY_INTENT_PKGS,
             setOf("com.google.android.youtube", "com.instagram.android")
@@ -134,10 +139,16 @@ class FocusStore private constructor(context: Context) {
             blockInstagramExplore = prefs.getBoolean(KEY_BLOCK_IG_EXPLORE, true),
             blockInstagramStories = prefs.getBoolean(KEY_BLOCK_IG_STORIES, false),
             blockBrowserShortsUrls = prefs.getBoolean(KEY_BLOCK_BROWSER_SHORTS, true),
+            blockEmbeddedWebViews = prefs.getBoolean(KEY_BLOCK_EMBEDDED_WEBVIEW, true),
+            extraBrowserPackages = extraBrowsers,
+            blockNewBrowsersWhileLocked = prefs.getBoolean(KEY_BLOCK_NEW_BROWSERS, true),
             blockFacebookReels = prefs.getBoolean(KEY_BLOCK_FB_REELS, true),
             blockSnapchatSpotlight = prefs.getBoolean(KEY_BLOCK_SNAP_SPOTLIGHT, true),
             intentCheckEnabled = prefs.getBoolean(KEY_INTENT_CHECK_ENABLED, false),
             intentCheckPackages = intentPkgs,
+            velocityGuardEnabled = prefs.getBoolean(KEY_VELOCITY_GUARD, false),
+            singleReelLimitEnabled = prefs.getBoolean(KEY_SINGLE_REEL_LIMIT, false),
+            frictionGradientEnabled = prefs.getBoolean(KEY_FRICTION_GRADIENT, true),
             customRules = loadCustomRules()
         )
     }
@@ -151,13 +162,105 @@ class FocusStore private constructor(context: Context) {
             .putBoolean(KEY_BLOCK_IG_EXPLORE, config.blockInstagramExplore)
             .putBoolean(KEY_BLOCK_IG_STORIES, config.blockInstagramStories)
             .putBoolean(KEY_BLOCK_BROWSER_SHORTS, config.blockBrowserShortsUrls)
+            .putBoolean(KEY_BLOCK_EMBEDDED_WEBVIEW, config.blockEmbeddedWebViews)
+            .putStringSet(KEY_EXTRA_BROWSER_PKGS, config.extraBrowserPackages)
+            .putBoolean(KEY_BLOCK_NEW_BROWSERS, config.blockNewBrowsersWhileLocked)
             .putBoolean(KEY_BLOCK_FB_REELS, config.blockFacebookReels)
             .putBoolean(KEY_BLOCK_SNAP_SPOTLIGHT, config.blockSnapchatSpotlight)
             .putBoolean(KEY_INTENT_CHECK_ENABLED, config.intentCheckEnabled)
             .putStringSet(KEY_INTENT_PKGS, config.intentCheckPackages)
+            .putBoolean(KEY_VELOCITY_GUARD, config.velocityGuardEnabled)
+            .putBoolean(KEY_SINGLE_REEL_LIMIT, config.singleReelLimitEnabled)
+            .putBoolean(KEY_FRICTION_GRADIENT, config.frictionGradientEnabled)
             .putString(KEY_CUSTOM_RULES_JSON, serializeCustomRules(config.customRules))
             .apply()
         notifyChanged()
+    }
+
+    // ---- Focus Schedule, Pomodoro & Earned Break Budget ----
+
+    fun loadFocusSchedule(): FocusScheduleConfig {
+        val raw = prefs.getString(KEY_ACTIVE_PROFILE, FocusProfile.BALANCED.name)
+        val profile = runCatching { FocusProfile.valueOf(raw ?: "") }.getOrDefault(FocusProfile.BALANCED)
+        return FocusScheduleConfig(
+            activeProfile = profile,
+            windDownEnabled = prefs.getBoolean(KEY_WIND_DOWN_ENABLED, false),
+            windDownStartMin = prefs.getInt(KEY_WIND_DOWN_START, 22 * 60 + 30),
+            windDownEndMin = prefs.getInt(KEY_WIND_DOWN_END, 6 * 60 + 30),
+            windDownDimCue = prefs.getBoolean(KEY_WIND_DOWN_DIM, true),
+            dailyShortBudgetMinutes = prefs.getInt(KEY_DAILY_BUDGET_MIN, 0),
+            avgMinutesSavedPerRedirect = prefs.getInt(KEY_AVG_MIN_SAVED, 4)
+        )
+    }
+
+    fun saveFocusSchedule(config: FocusScheduleConfig) {
+        prefs.edit()
+            .putString(KEY_ACTIVE_PROFILE, config.activeProfile.name)
+            .putBoolean(KEY_WIND_DOWN_ENABLED, config.windDownEnabled)
+            .putInt(KEY_WIND_DOWN_START, config.windDownStartMin)
+            .putInt(KEY_WIND_DOWN_END, config.windDownEndMin)
+            .putBoolean(KEY_WIND_DOWN_DIM, config.windDownDimCue)
+            .putInt(KEY_DAILY_BUDGET_MIN, config.dailyShortBudgetMinutes)
+            .putInt(KEY_AVG_MIN_SAVED, config.avgMinutesSavedPerRedirect)
+            .apply()
+        notifyChanged()
+    }
+
+    fun getPomodoroEndWallMs(): Long = prefs.getLong(KEY_POMODORO_END_WALL, 0L)
+
+    fun startPomodoro(durationMinutes: Int = 25) {
+        val endWall = System.currentTimeMillis() + (durationMinutes * 60_000L)
+        prefs.edit()
+            .putLong(KEY_POMODORO_END_WALL, endWall)
+            .putInt(KEY_POMODORO_DURATION_MIN, durationMinutes)
+            .apply()
+        logEvent(AuditEventType.SYSTEM, "Pomodoro Started", "${durationMinutes}m deep focus session")
+        notifyChanged()
+    }
+
+    fun cancelPomodoro() {
+        prefs.edit().putLong(KEY_POMODORO_END_WALL, 0L).apply()
+        notifyChanged()
+    }
+
+    fun checkAndCompletePomodoro(): Boolean {
+        val endWall = getPomodoroEndWallMs()
+        if (endWall <= 0L || System.currentTimeMillis() < endWall) return false
+        val earnedMin = prefs.getInt(KEY_POMODORO_DURATION_MIN, 25).let { if (it >= 25) 10 else 5 }
+        val today = LocalDate.now().toString()
+        val existingDay = prefs.getString(KEY_EARNED_DAY, "")
+        val prevEarned = if (existingDay == today) prefs.getInt(KEY_EARNED_BREAK_MIN, 0) else 0
+        prefs.edit()
+            .putLong(KEY_POMODORO_END_WALL, 0L)
+            .putString(KEY_EARNED_DAY, today)
+            .putInt(KEY_EARNED_BREAK_MIN, (prevEarned + earnedMin).coerceAtMost(30))
+            .apply()
+        logEvent(AuditEventType.SYSTEM, "Pomodoro Complete", "Earned +${earnedMin}m mindful break credit")
+        notifyChanged()
+        return true
+    }
+
+    fun getEarnedBreakMinutesToday(): Int {
+        val today = LocalDate.now().toString()
+        return if (prefs.getString(KEY_EARNED_DAY, "") == today) prefs.getInt(KEY_EARNED_BREAK_MIN, 0) else 0
+    }
+
+    fun recordServiceHeartbeat() {
+        prefs.edit().putLong(KEY_SERVICE_HEARTBEAT_WALL, System.currentTimeMillis()).apply()
+    }
+
+    fun getLastServiceHeartbeatMs(): Long = prefs.getLong(KEY_SERVICE_HEARTBEAT_WALL, 0L)
+
+    fun startTemporaryAppLockout(minutes: Int = 30) {
+        val untilElapsed = SystemClock.elapsedRealtime() + (minutes * 60_000L)
+        prefs.edit().putLong(KEY_FRICTION_LOCKOUT_ELAPSED, untilElapsed).apply()
+        logEvent(AuditEventType.SYSTEM, "Focus Lockout", "${minutes}m extra lockout activated")
+        notifyChanged()
+    }
+
+    fun getTemporaryLockoutRemainingMs(): Long {
+        val rem = prefs.getLong(KEY_FRICTION_LOCKOUT_ELAPSED, 0L) - SystemClock.elapsedRealtime()
+        return if (rem > 0L) rem else 0L
     }
 
     private fun loadCustomRules(): List<CustomBlockRule> {
@@ -236,6 +339,9 @@ class FocusStore private constructor(context: Context) {
 
     fun setStrictModeArmed(armed: Boolean) {
         prefs.edit().putBoolean(KEY_STRICT_ARMED, armed).apply()
+        if (prefs.getLong(KEY_INSTALL_EPOCH_DAY, 0L) == 0L) {
+            prefs.edit().putLong(KEY_INSTALL_EPOCH_DAY, LocalDate.now().toEpochDay()).apply()
+        }
         logEvent(
             AuditEventType.UNLOCK_EVENT,
             if (armed) "Strict Mode Armed" else "Strict Mode Disarmed",
@@ -276,6 +382,9 @@ class FocusStore private constructor(context: Context) {
             weeklyWindow = weekly,
             boredomGateEnabled = prefs.getBoolean(KEY_BOREDOM_ENABLED, false),
             boredomChallengeType = challengeType,
+            totpEnabled = prefs.getBoolean(KEY_TOTP_ENABLED, false),
+            totpSecretBase32 = prefs.getString(KEY_TOTP_SECRET, "") ?: "",
+            totpConfirmed = prefs.getBoolean(KEY_TOTP_CONFIRMED, false),
             recoveryKeyHashHex = prefs.getString(KEY_RECOVERY_HASH, "") ?: "",
             recoveryKeySaltHex = prefs.getString(KEY_RECOVERY_SALT, "") ?: "",
             recoveryKeyConfirmed = prefs.getBoolean(KEY_RECOVERY_CONFIRMED, false)
@@ -292,6 +401,9 @@ class FocusStore private constructor(context: Context) {
             .putInt(KEY_WEEKLY_END_MIN, policy.weeklyWindow.endMinuteOfDay)
             .putBoolean(KEY_BOREDOM_ENABLED, policy.boredomGateEnabled)
             .putString(KEY_BOREDOM_TYPE, policy.boredomChallengeType.name)
+            .putBoolean(KEY_TOTP_ENABLED, policy.totpEnabled)
+            .putString(KEY_TOTP_SECRET, policy.totpSecretBase32)
+            .putBoolean(KEY_TOTP_CONFIRMED, policy.totpConfirmed)
             .putString(KEY_RECOVERY_HASH, policy.recoveryKeyHashHex)
             .putString(KEY_RECOVERY_SALT, policy.recoveryKeySaltHex)
             .putBoolean(KEY_RECOVERY_CONFIRMED, policy.recoveryKeyConfirmed)
@@ -457,6 +569,7 @@ class FocusStore private constructor(context: Context) {
         if (policy.cooldownEnabled) parts.add("${policy.cooldownDurationMinutes}m cooldown")
         if (policy.weeklyWindow.enabled) parts.add(policy.weeklyWindow.formatSummary())
         if (policy.boredomGateEnabled) parts.add("Boredom Gate")
+        if (policy.totpEnabled && policy.totpSecretBase32.isNotBlank()) parts.add("TOTP Code")
         if (policy.recoveryKeyHashHex.isNotEmpty()) parts.add("Recovery Key")
         return if (parts.isEmpty()) "Open FocusScalpel to unlock" else "Safe unlock: ${parts.joinToString(" · ")}"
     }
@@ -512,10 +625,64 @@ class FocusStore private constructor(context: Context) {
         )
     }
 
+    fun getTotalBlockedCount(): Int {
+        return queryCount(
+            "SELECT COUNT(*) FROM logs WHERE event_type = ?",
+            arrayOf(AuditEventType.BLOCKED_FEED.code)
+        )
+    }
+
     fun getTamperBlockedCount(): Int {
         return queryCount(
             "SELECT COUNT(*) FROM logs WHERE event_type IN (?, ?)",
             arrayOf(AuditEventType.TAMPER_BLOCKED.code, AuditEventType.CLOCK_TAMPER.code)
+        )
+    }
+
+    fun getUrgeSurvivalStreakDays(): Int {
+        val todayEpochDay = LocalDate.now().toEpochDay()
+        val installDay = prefs.getLong(KEY_INSTALL_EPOCH_DAY, todayEpochDay)
+        var lastBreachDay = installDay
+        try {
+            dbHelper.readableDatabase.rawQuery(
+                "SELECT day_key FROM logs WHERE event_type IN (?, ?) ORDER BY id DESC LIMIT 1",
+                arrayOf(AuditEventType.TAMPER_BLOCKED.code, AuditEventType.CLOCK_TAMPER.code)
+            ).use { c ->
+                if (c.moveToFirst()) {
+                    lastBreachDay = runCatching { LocalDate.parse(c.getString(0)).toEpochDay() }
+                        .getOrDefault(installDay)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return AnalyticsEngine.computeUrgeStreakDays(lastBreachDay, todayEpochDay)
+    }
+
+    fun getAnalyticsSummary(): AnalyticsSummary {
+        val timestamps = ArrayList<Long>(200)
+        try {
+            dbHelper.readableDatabase.rawQuery(
+                "SELECT ts_wall FROM logs WHERE event_type = ? ORDER BY id DESC LIMIT 400",
+                arrayOf(AuditEventType.BLOCKED_FEED.code)
+            ).use { c ->
+                while (c.moveToNext()) {
+                    timestamps.add(c.getLong(0))
+                }
+            }
+        } catch (_: Exception) {
+        }
+        val schedule = loadFocusSchedule()
+        val total = getTotalBlockedCount()
+        val heatmap = AnalyticsEngine.computeHeatmap(timestamps)
+        return AnalyticsSummary(
+            todayBlocked = getTodayBlockedCount(),
+            weekBlocked = getWeekBlockedCount(),
+            totalBlocked = total,
+            tamperBlocked = getTamperBlockedCount(),
+            minutesSavedTotal = total * schedule.avgMinutesSavedPerRedirect.coerceAtLeast(1),
+            urgeSurvivalStreakDays = getUrgeSurvivalStreakDays(),
+            heatmap = heatmap,
+            peakSuggestion = AnalyticsEngine.formatPeakSuggestion(heatmap)
         )
     }
 
@@ -618,6 +785,33 @@ class FocusStore private constructor(context: Context) {
         private const val KEY_MAINT_UNTIL_ELAPSED = "maint_until_elapsed"
         private const val KEY_MAINT_UNTIL_WALL = "maint_until_wall"
         private const val KEY_MAINT_BOOT_COUNT = "maint_boot_count"
+
+        private const val KEY_BLOCK_EMBEDDED_WEBVIEW = "block_embedded_webview"
+        private const val KEY_EXTRA_BROWSER_PKGS = "extra_browser_pkgs"
+        private const val KEY_BLOCK_NEW_BROWSERS = "block_new_browsers"
+        private const val KEY_VELOCITY_GUARD = "velocity_guard"
+        private const val KEY_SINGLE_REEL_LIMIT = "single_reel_limit"
+        private const val KEY_FRICTION_GRADIENT = "friction_gradient"
+
+        private const val KEY_ACTIVE_PROFILE = "active_profile"
+        private const val KEY_WIND_DOWN_ENABLED = "wind_down_enabled"
+        private const val KEY_WIND_DOWN_START = "wind_down_start"
+        private const val KEY_WIND_DOWN_END = "wind_down_end"
+        private const val KEY_WIND_DOWN_DIM = "wind_down_dim"
+        private const val KEY_DAILY_BUDGET_MIN = "daily_budget_min"
+        private const val KEY_AVG_MIN_SAVED = "avg_min_saved"
+
+        private const val KEY_POMODORO_END_WALL = "pomodoro_end_wall"
+        private const val KEY_POMODORO_DURATION_MIN = "pomodoro_duration_min"
+        private const val KEY_EARNED_DAY = "earned_day"
+        private const val KEY_EARNED_BREAK_MIN = "earned_break_min"
+        private const val KEY_SERVICE_HEARTBEAT_WALL = "service_heartbeat_wall"
+        private const val KEY_FRICTION_LOCKOUT_ELAPSED = "friction_lockout_elapsed"
+        private const val KEY_INSTALL_EPOCH_DAY = "install_epoch_day"
+
+        private const val KEY_TOTP_ENABLED = "totp_enabled"
+        private const val KEY_TOTP_SECRET = "totp_secret"
+        private const val KEY_TOTP_CONFIRMED = "totp_confirmed"
 
         @Volatile
         private var instance: FocusStore? = null

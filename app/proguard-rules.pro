@@ -1,7 +1,10 @@
-# Keep AccessibilityService, DeviceAdminReceiver, BroadcastReceivers, and WorkManager Worker
+# Keep AccessibilityService, QuickSettings Tile, DeviceAdminReceiver, BroadcastReceivers, Widget, and WorkManager Worker
 -keep public class com.focusscalpel.app.service.ScalpelAccessibilityService { *; }
+-keep public class com.focusscalpel.app.service.FocusQuickTileService { *; }
 -keep public class com.focusscalpel.app.admin.FocusDeviceAdminReceiver { *; }
 -keep public class com.focusscalpel.app.receiver.BootAndTimeReceiver { *; }
+-keep public class com.focusscalpel.app.receiver.PackageAddedReceiver { *; }
+-keep public class com.focusscalpel.app.widget.FocusStatusWidgetProvider { *; }
 -keep public class com.focusscalpel.app.worker.ClockHeartbeatWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
